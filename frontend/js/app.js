@@ -812,9 +812,7 @@ function buildWeekPane(baseDate) {
 
   // -- All-day band ---
 
-  const alldayRow = renderAllDayRow(monday, _weekDayNum);
-  // stash the true target height of the all-day row
-  alldayRow.dataset.naturalMaxHeight = alldayRow.style.maxHeight;
+  const alldayRow = renderAllDayRow(monday, _weekDayNum); // sets dataset.naturalHeight
   view.appendChild(alldayRow);
 
   // -- scrollable body ---
@@ -1021,8 +1019,8 @@ function slideToWeek(direction) {
     _savedScrollTop = weekScrollEl.scrollTop;
     syncScrollAcrossPanes(weekScrollEl);
   }
-  ensureNeighbourPanes();       // the incoming pane may still be a placeholder
-  syncNeighbourAllDayHeights(); // incoming pane slides in at the on-screen height
+  ensureNeighbourPanes(); // the incoming pane may still be a placeholder
+  holdAllDayHeights();    // one band height across all weeks while sliding
   settleTrack(direction);
 }
 
@@ -1076,8 +1074,8 @@ function onWeekSwipeMove(e) {
     }
 
     trackBusy = true;
-    ensureNeighbourPanes();       // neighbours become visible while dragging
-    syncNeighbourAllDayHeights();
+    ensureNeighbourPanes(); // neighbours become visible while dragging
+    holdAllDayHeights();
     weekTrackEl.classList.add('dragging');
     weekTrackEl.classList.remove('settling');
     document.addEventListener('touchmove', blockSwipeTouchScroll, { passive: false });
@@ -1201,6 +1199,7 @@ function cancelSwipe() {
     if (e.target !== weekTrackEl || e.propertyName !== 'transform') return;
     weekTrackEl.removeEventListener('transitionend', onEnd);
     weekTrackEl.classList.remove('settling');
+    releaseAllDayHold(); // same week again: back to its own band height
     trackBusy = false;
   });
 }
@@ -1212,9 +1211,8 @@ function finishWeekChange(direction) {
   const droppedPane  = direction > 0 ? prevEl : nextEl; // two weeks away now
   const outgoingRow  = currentEl.querySelector('.week-allday-row');
   const incomingRow  = incomingPane.querySelector('.week-allday-row');
-  // What's on screen right now is the *incoming* band (it was frozen to the
-  // outgoing height when the slide started). Read the live value, not the
-  // inline target, in case a previous FLIP is still running.
+  // The incoming band was held at the on-screen height when the slide
+  // started (holdAllDayHeights); that's where its FLIP begins.
   const fromHeight = displayedAllDayHeight(incomingRow);
 
   currentDate = addDays(currentDate, 7 * direction);
@@ -1235,7 +1233,7 @@ function finishWeekChange(direction) {
 
   // The remaining neighbour takes the height the new current pane is
   // FLIPping *to* (a stale older height is what caused the original bug).
-  freezeAllDayHeight(outgoingRow, incomingRow.dataset.naturalMaxHeight);
+  freezeAllDayHeight(outgoingRow, incomingRow.dataset.naturalHeight);
 
   weekScrollEl = incomingPane.querySelector('.week-scroll');
   if (_savedScrollTop !== null) {
@@ -1271,7 +1269,7 @@ function ensureNeighbourPanes() {
   if (!weekTrackEl) return;
 
   const currentRow = weekTrackEl.children[1]?.querySelector('.week-allday-row');
-  const target = currentRow?.dataset.naturalMaxHeight;
+  const target = currentRow?.dataset.naturalHeight;
   let built = false;
 
   for (const el of [...weekTrackEl.children]) {
@@ -1322,13 +1320,12 @@ function syncScrollAcrossPanes(sourceScrollEl) {
 }
 
 function freezeAllDayHeight(row, heightPx) {
-  cancelAllDayFlip(row); // a pending FLIP must not overwrite the frozen value later
-  row.style.transition = 'none';
-  row.style.maxHeight = heightPx;
+  cancelAllDayFlip(row); // a running FLIP must not overwrite the held value
+  row.style.height = heightPx;
 }
 
 /**
- * Visible height of an all-day band, including mid-FLIP values.
+ * Height of an all-day band as it is on screen (mid-FLIP values included).
  * Without an argument: the band of the visible week pane, or null if no
  * week view is mounted.
  */
@@ -1338,27 +1335,49 @@ function displayedAllDayHeight(row = null) {
     row = weekTrackEl.children[1]?.querySelector('.week-allday-row');
     if (!row) return null;
   }
-  // During a FLIP the band already has its final max-height; what the user
-  // sees is that plus however far the grid below is still displaced.
-  const offset = row._alldayFlip ? translateYOf(row._alldayFlip.scroll) : 0;
-  return `${parseFloat(getComputedStyle(row).maxHeight) + offset}px`;
+  return row.style.height || getComputedStyle(row).height;
 }
 
-/** Freezes both off-screen panes to the band height currently on screen. */
-function syncNeighbourAllDayHeights() {
+/**
+ * Holds all three bands at the height currently on screen, for the whole
+ * slide or drag. A FLIP still running on the visible band stops where it is.
+ */
+function holdAllDayHeights() {
   if (!weekTrackEl) return;
+  const rows = [...weekTrackEl.children].map(el => el.querySelector('.week-allday-row'));
+  const h = displayedAllDayHeight(rows[1]);
+  for (const row of rows) if (row) freezeAllDayHeight(row, h);
+}
+
+/** After a cancelled swipe: the visible band FLIPs back to its own height. */
+function releaseAllDayHold() {
   const [prevEl, currentEl, nextEl] = weekTrackEl.children;
-  const h = displayedAllDayHeight(currentEl.querySelector('.week-allday-row'));
+  const row = currentEl.querySelector('.week-allday-row');
   for (const el of [prevEl, nextEl]) {
-    const row = el.querySelector('.week-allday-row');
-    if (row) freezeAllDayHeight(row, h);
+    const r = el.querySelector('.week-allday-row');
+    if (r) freezeAllDayHeight(r, row.dataset.naturalHeight); // neighbours mirror the target
   }
+  flipAllDayHeight(row, displayedAllDayHeight(row));
 }
 
 // --- All-day band (week view) ---
 
-const ALLDAY_LANE_H    = 16; // px, must match .allday-chip height in style.css
+const ALLDAY_LANE_H    = 16; // px, lane height (fed to style.css as --allday-lane-h)
+const ALLDAY_LANE_GAP  = 2;  // px, gap between lanes (--allday-gap)
+const ALLDAY_PAD_Y     = 2;  // px, space above and below the lanes (--allday-pad)
+const ALLDAY_BORDER    = 1;  // px, must match .week-allday-row border-bottom in style.css
 const ALLDAY_MAX_LANES = 3;  // lanes shown before the band starts scrolling
+
+/**
+ * Border-box height of an all-day band showing `lanes` lanes (0 = empty week).
+ * The band's height is always set explicitly (never max-height), so a band
+ * can be held *taller* than its own content during a navigation.
+ */
+function allDayBandHeight(lanes) {
+  const n = Math.min(lanes, ALLDAY_MAX_LANES);
+  const lanesPx = n > 0 ? n * ALLDAY_LANE_H + (n - 1) * ALLDAY_LANE_GAP : 0;
+  return lanesPx + 2 * ALLDAY_PAD_Y + ALLDAY_BORDER;
+}
 
 /**
  * Builds the all-day band for one week.
@@ -1383,6 +1402,8 @@ function renderAllDayRow(weekStart, dayCount = 7) {
   wrap.className = 'allday-days';
   wrap.style.setProperty('--allday-cols', dayCount);
   wrap.style.setProperty('--allday-lane-h', `${ALLDAY_LANE_H}px`);
+  wrap.style.setProperty('--allday-gap',    `${ALLDAY_LANE_GAP}px`);
+  wrap.style.setProperty('--allday-pad',    `${ALLDAY_PAD_Y}px`);
 
   const weekEnd = endOfDay(addDays(weekStart, dayCount - 1));
 
@@ -1434,8 +1455,10 @@ function renderAllDayRow(weekStart, dayCount = 7) {
     seg.lane = lane;
   }
 
-  row.style.maxHeight =
-    `${Math.min(lanes.length || 1, ALLDAY_MAX_LANES) * (ALLDAY_LANE_H + 2) + 4}px`;
+  // The week's own band height; navigation may hold the band at another
+  // height for a while and FLIPs back to this one (flipAllDayHeight).
+  row.dataset.naturalHeight = `${allDayBandHeight(lanes.length)}px`;
+  row.style.height = row.dataset.naturalHeight;
 
   // -- Chips ---------------------------
 
@@ -3952,8 +3975,9 @@ function updateNowIndicator() {
   line.style.top = `${topPx}px`;
   todayCol.appendChild(line);
 
-  // Add the dot to the time gutter
-  const gutter = document.querySelector('.week-time-gutter');
+  // Add the dot to the time gutter of the same week (the first gutter in the
+  // document belongs to the off-screen previous week)
+  const gutter = todayCol.closest('.week-view')?.querySelector('.week-time-gutter');
   if (gutter) {
     const dot = document.createElement('div');
     dot.className = 'week-now-indicator-dot';
@@ -4064,66 +4088,98 @@ function flipRerender(applyChanges) {
   });
 }
 
-const ALLDAY_FLIP_MS     = 260; // ms
-const ALLDAY_FLIP_EASING = 'cubic-bezier(.2, .8, .2, 1)';
+const ALLDAY_FLIP_MS       = 260;       // ms
+const ALLDAY_FLIP_MAX_STEP = 1000 / 30; // ms of animation time one frame may advance
+const allDayFlipEase       = cubicBezier(.2, .8, .2, 1); // same curve as the week slide
 
 const _reducedMotionMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
-const prefersReducedMotion = () => _reducedMotionMQ.matches; // WAAPI ignores the CSS media query
+const prefersReducedMotion = () => _reducedMotionMQ.matches;
 
-/** Current vertical offset of an element's (animated) transform, in px. */
-function translateYOf(el) {
-  const t = getComputedStyle(el).transform;
-  return t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0;
+/** CSS-style cubic-bezier(x1, y1, x2, y2) timing function. */
+function cubicBezier(x1, y1, x2, y2) {
+  const coord = (t, p1, p2) => 3 * (1 - t) * (1 - t) * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t;
+  return x => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let lo = 0, hi = 1, t = x;
+    for (let i = 0; i < 20; i++) {  // x(t) is monotonic: bisect for t
+      t = (lo + hi) / 2;
+      coord(t, x1, x2) < x ? (lo = t) : (hi = t);
+    }
+    return coord(t, y1, y2);
+  };
 }
 
 /**
- * Animates the all-day band of `row` from `fromHeightPx` to its natural height.
+ * Animates the all-day band of `row` from `fromHeightPx` to its own height.
  *
- * A true FLIP: the band gets its final height in ONE layout (Last), the time
- * grid below is pushed back to where it was with a transform (Invert) and
- * that transform is animated away (Play). Transforms run on the compositor,
- * so no frame re-lays out or re-paints the week. (Animating max-height did
- * both on every frame, which is what made it choppy.)
+ * The hours below keep their distance to the header: every frame, the time
+ * grid scrolls by exactly as much as the band changed. When the band shrinks
+ * by more than the grid is scrolled, the browser clamps scrollTop at 0 and
+ * the band pulls the grid up with it for the rest of the way. If the user
+ * scrolls during the FLIP, their scrolling is kept.
  *
- * While it runs, the grid covers the band's new lanes and reveals them as it
- * slides down (or uncovers the freed space when the band shrinks); its
- * top edge carries the band's divider line.
+ * Each frame changes one height inside a layout-contained pane and one
+ * scroll offset, and the grid's content doesn't move on screen, so frames
+ * stay cheap. A slow frame advances the animation by at most
+ * ALLDAY_FLIP_MAX_STEP, so a hiccup delays the FLIP instead of skipping it.
  *
  * @returns {Promise<void>} settles when the FLIP ends or is cancelled
  */
 function flipAllDayHeight(row, fromHeightPx) {
   cancelAllDayFlip(row);
-  const scroll   = row.nextElementSibling;           // .week-scroll
-  const toHeight = row.dataset.naturalMaxHeight;
+  const scroll = row.nextElementSibling; // .week-scroll
+  const from   = parseFloat(fromHeightPx);
+  const to     = parseFloat(row.dataset.naturalHeight);
 
-  row.style.transition = '';
-  row.style.maxHeight  = toHeight;                   // Last
+  let base = scroll.scrollTop; // scroll position belonging to band height `from`
+  let last = base;             // scrollTop as last read back after our write
+  const apply = (h) => {
+    const cur = scroll.scrollTop;
+    if (cur !== last) base += cur - last; // user scrolled in between: keep it
+    row.style.height = `${h}px`;
+    scroll.scrollTop = base + (h - from);  // < 0 clamps to 0: the band pulls the grid up
+    last = scroll.scrollTop;
+  };
 
-  const dy = parseFloat(fromHeightPx) - parseFloat(toHeight); // > 0: shrinking
-  if (!dy || !scroll?.animate) return Promise.resolve();
+  if (from === to) {
+    row.style.height = row.dataset.naturalHeight;
+    return Promise.resolve();
+  }
+  if (prefersReducedMotion()) {
+    apply(to);
+    return Promise.resolve();
+  }
 
-  // Growing pushes the grid up by |dy|; a matching negative margin keeps it
-  // full height so no gap opens at the bottom of the screen meanwhile.
-  if (dy < 0) scroll.style.marginBottom = `${dy}px`;
-  row.classList.add('allday-flipping');
+  row.style.height = `${from}px`;
 
-  const anim = scroll.animate(
-    [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], // Invert -> Play
-    { duration: prefersReducedMotion() ? 1 : ALLDAY_FLIP_MS, easing: ALLDAY_FLIP_EASING }
-  );
-  row._alldayFlip = { anim, scroll };
+  return new Promise(resolve => {
+    const flip = { raf: 0, resolve };
+    row._alldayFlip = flip;
 
-  return anim.finished.then(() => cancelAllDayFlip(row), () => {});
+    let elapsed = 0, prev = null;
+    const step = (now) => {
+      elapsed += prev === null ? 0 : Math.min(now - prev, ALLDAY_FLIP_MAX_STEP);
+      prev = now;
+      const p = Math.min(1, elapsed / ALLDAY_FLIP_MS);
+      // Whole device pixels: scrollTop snaps to them, so a fractional band
+      // height would make the hours wobble by half a pixel against the header.
+      const dpr = window.devicePixelRatio || 1;
+      apply(Math.round((from + (to - from) * allDayFlipEase(p)) * dpr) / dpr);
+      if (p < 1) flip.raf = requestAnimationFrame(step);
+      else cancelAllDayFlip(row); // done; settles the promise
+    };
+    flip.raf = requestAnimationFrame(step);
+  });
 }
 
-/** Stops a running all-day FLIP on `row` and restores the resting layout. */
+/** Stops a running all-day FLIP; the band keeps its current height. */
 function cancelAllDayFlip(row) {
   const flip = row._alldayFlip;
   if (!flip) return;
   row._alldayFlip = null;
-  flip.anim.cancel();                 // rejects `finished`; handled above
-  flip.scroll.style.marginBottom = '';
-  row.classList.remove('allday-flipping');
+  cancelAnimationFrame(flip.raf);
+  flip.resolve();
 }
 
 /**
