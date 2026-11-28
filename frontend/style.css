@@ -1020,13 +1020,29 @@ select:focus {
   min-width: 0;
 }
 
-.week-allday-row.allday-flip-transition {
-  transition: max-height 260ms cubic-bezier(.2, .8, .2, 1);
+/* Isolate each week: work inside one pane (building, FLIPs) never
+   re-lays out or re-paints its neighbours. The track's transform already
+   makes it the containing block for fixed descendants, so this changes
+   nothing else. */
+.week-track > .week-view {
+  contain: layout paint;
+}
+
+/* All-day FLIP (flipAllDayHeight): the band already has its final height and
+   the time grid slides over it with a transform. The grid needs an opaque
+   background to cover the band's new lanes, and its top edge takes over the
+   band's divider line so the line moves with it. */
+.week-allday-row.allday-flipping {
+  border-bottom-color: transparent;
+}
+
+.week-allday-row.allday-flipping + .week-scroll {
+  background: var(--color-bg); /* the week view sits on the page background */
+  box-shadow: 0 -1px 0 var(--color-border);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .week-track.settling,
-  .week-allday-row.allday-flip-transition {
+  .week-track.settling {
     transition-duration: 1ms !important;
   }
 }
