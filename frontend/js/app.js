@@ -668,6 +668,10 @@ function switchView(view) {
 // ------------------------------------------------------------
 
 function renderCalendar() {
+  // Height of the all-day band as it is on screen right now (null unless a
+  // week view is mounted), so a re-render can FLIP from it instead of snapping.
+  const prevAllDayHeight = displayedAllDayHeight();
+
   // Clear previous render
   elGrid.innerHTML = '';
 
@@ -685,7 +689,7 @@ function renderCalendar() {
     renderMonthView();
   } else if (currentView === 'week') {
     elPeriod.textContent = weekRangeLabel(currentDate);
-    mountWeekSwipe(); // replaces renderWeekView();
+    mountWeekSwipe(prevAllDayHeight); // replaces renderWeekView();
   } else if (currentView === 'day') {
     elPeriod.textContent = currentDate.toLocaleDateString('default', {
       weekday: 'long', month: 'long', day: 'numeric',
@@ -1017,6 +1021,7 @@ function slideToWeek(direction) {
     _savedScrollTop = weekScrollEl.scrollTop;
     syncScrollAcrossPanes(weekScrollEl);
   }
+  syncNeighbourAllDayHeights(); // incoming pane slides in at the on-screen height
   settleTrack(direction);
 }
 
@@ -1070,6 +1075,7 @@ function onWeekSwipeMove(e) {
     }
 
     trackBusy = true;
+    syncNeighbourAllDayHeights(); // neighbours become visible while dragging
     weekTrackEl.classList.add('dragging');
     weekTrackEl.classList.remove('settling');
     document.addEventListener('touchmove', blockSwipeTouchScroll, { passive: false });
@@ -1125,15 +1131,22 @@ function swallowNextClick() {
   setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 400);
 }
 
-function mountWeekSwipe() {
+/**
+ * @param {string|null} fromAllDayHeight - all-day band height that was on
+ *   screen before this mount (e.g. "Today", or a re-render after an edit).
+ *   When given, the band starts at it and FLIPs to the new week's height.
+ */
+function mountWeekSwipe(fromAllDayHeight = null) {
   const prevPane    = buildWeekPane(addDays(currentDate, -7));
   const currentPane = buildWeekPane(currentDate);
   const nextPane    = buildWeekPane(addDays(currentDate, +7));
 
-  // Freeze all-day row height to transition later
+  // Neighbours always mirror the height the current pane is settling on,
+  // so the next slide brings in a band of the same height.
   const currentHeight = currentPane.alldayRow.dataset.naturalMaxHeight;
   freezeAllDayHeight(prevPane.alldayRow, currentHeight);
   freezeAllDayHeight(nextPane.alldayRow, currentHeight);
+  if (fromAllDayHeight) freezeAllDayHeight(currentPane.alldayRow, fromAllDayHeight);
 
   const viewport = document.createElement('div');
   viewport.className = 'week-swipe-viewport';
@@ -1156,6 +1169,9 @@ function mountWeekSwipe() {
   }
   syncScrollAcrossPanes(weekScrollEl);
   updateNowIndicator();
+
+  // Needs the row in the DOM (layout) to animate
+  if (fromAllDayHeight) flipAllDayHeight(currentPane.alldayRow, fromAllDayHeight);
 
   bindWeekSwipeGestures(viewport);
 }
@@ -1191,7 +1207,11 @@ function finishWeekChange(direction) {
   const [prevEl, currentEl, nextEl] = track.children;
   const incomingPane = direction > 0 ? nextEl : prevEl; // slid fully into view
   const outgoingRow  = currentEl.querySelector('.week-allday-row');
-  const frozenHeight = outgoingRow.style.maxHeight; // what's on-screen right now
+  const incomingRow  = incomingPane.querySelector('.week-allday-row');
+  // What's on screen right now is the *incoming* band (it was frozen to the
+  // outgoing height when the slide started). Read the live value, not the
+  // inline target, in case a previous FLIP is still running.
+  const frozenHeight = displayedAllDayHeight(incomingRow);
 
   currentDate = addDays(currentDate, 7 * direction);
   elPeriod.textContent = weekRangeLabel(currentDate);
@@ -1199,7 +1219,7 @@ function finishWeekChange(direction) {
   const farDate = addDays(currentDate, direction > 0 ? 7 : -7);
   const farPane = buildWeekPane(farDate);
 
-  const newCurrentPane = { el: incomingPane, scrollEl: incomingPane.querySelector('.week-scroll'), alldayRow: incomingPane.querySelector('.week-allday-row') };
+  const newCurrentPane = { el: incomingPane, scrollEl: incomingPane.querySelector('.week-scroll'), alldayRow: incomingRow };
 
   track.innerHTML = '';
   if (direction > 0) {
@@ -1219,8 +1239,12 @@ function finishWeekChange(direction) {
   void track.offsetHeight;
   track.style.transition = '';
 
-  freezeAllDayHeight(direction > 0 ? farPane.alldayRow : outgoingRow, frozenHeight);
-  freezeAllDayHeight(direction > 0 ? outgoingRow : farPane.alldayRow, frozenHeight);
+  // New neighbours take the height the new current pane is FLIPping *to*,
+  // not the old one. (Freezing them to the old height left a stale value on
+  // a pane that could later become current with nothing to correct it.)
+  const targetHeight = incomingRow.dataset.naturalMaxHeight;
+  freezeAllDayHeight(outgoingRow, targetHeight);
+  freezeAllDayHeight(farPane.alldayRow, targetHeight);
 
   weekScrollEl = newCurrentPane.scrollEl;
   if (_savedScrollTop !== null) {
@@ -1244,8 +1268,32 @@ function syncScrollAcrossPanes(sourceScrollEl) {
 }
 
 function freezeAllDayHeight(row, heightPx) {
+  cancelAllDayFlip(row); // a pending FLIP must not overwrite the frozen value later
   row.style.transition = 'none';
   row.style.maxHeight = heightPx;
+}
+
+/**
+ * Live max-height of an all-day band, including mid-FLIP values.
+ * Without an argument: the band of the visible week pane, or null if no
+ * week view is mounted.
+ */
+function displayedAllDayHeight(row = null) {
+  if (!row) {
+    if (!weekTrackEl?.isConnected) return null;
+    row = weekTrackEl.children[1]?.querySelector('.week-allday-row');
+    if (!row) return null;
+  }
+  return getComputedStyle(row).maxHeight;
+}
+
+/** Freezes both off-screen panes to the band height currently on screen. */
+function syncNeighbourAllDayHeights() {
+  if (!weekTrackEl) return;
+  const [prevEl, currentEl, nextEl] = weekTrackEl.children;
+  const h = displayedAllDayHeight(currentEl.querySelector('.week-allday-row'));
+  freezeAllDayHeight(prevEl.querySelector('.week-allday-row'), h);
+  freezeAllDayHeight(nextEl.querySelector('.week-allday-row'), h);
 }
 
 // --- All-day band (week view) ---
@@ -3958,22 +4006,45 @@ function flipRerender(applyChanges) {
 }
 
 function flipAllDayHeight(row, fromHeightPx) {
+  cancelAllDayFlip(row);
   const toHeight = row.dataset.naturalMaxHeight;
-  if (fromHeightPx === toHeight) return; // nothing to animate
+
+  if (parseFloat(fromHeightPx) === parseFloat(toHeight)) {
+    // Nothing to animate, but the row may still carry a frozen value from
+    // its time as a neighbour: always land on the true height.
+    row.style.transition = '';
+    row.style.maxHeight = toHeight;
+    return;
+  }
 
   row.style.transition = 'none';
   row.style.maxHeight = fromHeightPx;
   void row.offsetHeight;                 // commit the "from" state (First/Invert)
 
+  // Drop the inline 'none' — it would override the class and kill the animation
+  row.style.transition = '';
   row.classList.add('allday-flip-transition');
-  requestAnimationFrame(() => { row.style.maxHeight = toHeight; }); // Play
 
-  row.addEventListener('transitionend', function done(e) {
-    if (e.propertyName !== 'max-height') return;
-    row.removeEventListener('transitionend', done);
-    row.classList.remove('allday-flip-transition');
-    row.style.transition = '';
-  });
+  const done = (e) => {
+    if (e.target !== row || e.propertyName !== 'max-height') return;
+    cancelAllDayFlip(row);
+  };
+  row.addEventListener('transitionend', done);
+  row.addEventListener('transitioncancel', done);
+
+  const raf = requestAnimationFrame(() => { row.style.maxHeight = toHeight; }); // Play
+  row._alldayFlip = { raf, done };
+}
+
+/** Stops a running/pending all-day FLIP on `row` and removes its listeners. */
+function cancelAllDayFlip(row) {
+  const flip = row._alldayFlip;
+  if (!flip) return;
+  cancelAnimationFrame(flip.raf);
+  row.removeEventListener('transitionend', flip.done);
+  row.removeEventListener('transitioncancel', flip.done);
+  row.classList.remove('allday-flip-transition');
+  row._alldayFlip = null;
 }
 
 /**
