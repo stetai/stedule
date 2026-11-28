@@ -807,6 +807,14 @@ select:focus {
   flex-direction: column;
   grid-template-columns: unset;
   grid-auto-rows: unset;
+
+  /* Two-digit hour labels overhang the gutter to the left. The grid and
+     .week-scroll both clip overflow, so both reach this far into the
+     container's padding and pad it back: nothing moves, the clip edge does.
+     Must stay <= .calendar-container's padding. */
+  --gutter-overhang: var(--space-sm);
+  margin-left: calc(-1 * var(--gutter-overhang));
+  padding-left: var(--gutter-overhang);
 }
 
 .calendar-grid.view-day {
@@ -984,6 +992,9 @@ select:focus {
 .week-scroll {
   flex: 1;          /* grows to fill remaining height below the header */
   min-height:0;
+  /* room for the hour labels' overhang; see .calendar-grid.view-week */
+  margin-left: calc(-1 * var(--gutter-overhang, 0px));
+  padding-left: var(--gutter-overhang, 0px);
   overflow-y: auto;
   overflow-x: hidden;
 
