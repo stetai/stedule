@@ -1026,7 +1026,7 @@ select:focus {
   display: flex;
   width: 300%;
   height: 100%;
-  transform: translateX(-33.3333%); /* centers the middle (current) pane */
+  transform: translateX(calc(-100% / 3)); /* centers the middle (current) week */
 }
 
 .week-track.dragging {
@@ -1037,9 +1037,12 @@ select:focus {
   transition: transform 280ms cubic-bezier(.2, .8, .2, 1);
 }
 
+/* Exactly a third: a rounded 33.3333% leaves each slot a fraction of a pixel
+   short of the strip, which shows as a hairline between the halves of an
+   all-day chip at the week seam. */
 .week-track > * {
-  flex: 0 0 33.3333%;
-  width: 33.3333%;
+  flex: 0 0 calc(100% / 3);
+  width: calc(100% / 3);
   min-width: 0;
 }
 

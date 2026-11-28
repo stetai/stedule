@@ -3798,6 +3798,14 @@ function applyChipTiming(chip, endTime, dismissed, baseColor) {
 
   chip.style.background = background;
   chip.style.border = border ? `2px solid ${border}` : '';
+
+  // An all-day chip cut off at a week edge continues in the neighbouring
+  // week: no border on that side, so both halves read as one chip across
+  // the Sunday-Monday seam while navigating.
+  if (border) {
+    if (chip.classList.contains('clip-start')) chip.style.borderLeftWidth  = '0';
+    if (chip.classList.contains('clip-end'))   chip.style.borderRightWidth = '0';
+  }
 }
 
 // event tiling upon collision
