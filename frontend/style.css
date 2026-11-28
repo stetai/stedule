@@ -817,41 +817,59 @@ select:focus {
   grid-auto-rows: unset;
 }
 
-/* Outer shell — fills the flex column */
+/* Frame — fills the flex column. Holds the stationary gutter column and
+   the sliding strips; see the layout sketch above buildWeekPane() in app.js. */
 .week-view {
+  --week-gutter-w: 20px;  /* one width for every gutter cell, so all strips are equally wide */
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0; /* required: without this, flex children ignore overflow */
+  position: relative;
+  touch-action: pan-y;   /* vertical scroll stays native; horizontal is ours */
+}
+
+/* A row's sliding part: clips the three weeks of its track to one week */
+.week-strip {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 
 
 /* -- Date header row ------------------------------------------------- */
 
+/* Week-number blob. Its number track slides with the weeks and is clipped
+   by the blob, so the old number leaves on one side as the new one enters. */
 .bubble{
-  display: flex;
-  flex-shrink: 0;
-  padding: 4px;
+  position: relative;
+  overflow: hidden;
+  padding: 4px 0;   /* no side padding: each number gets the full blob width */
   background: var(--color-surface);
   border-radius: var(--radius-sm);
-  justify-content: center;
+}
+
+.week-num {
+  text-align: center;
+  padding-left: 0.08em; /* balances the trailing letter-spacing of .wdh-name */
 }
 
 .week-header-row {
   display: flex;
   flex-shrink: 0;
-  border-bottom: 0px solid var(--color-border);
-  padding-right: 1px;
 }
 
-/* weekday number header for alignment of date headers with day columns*/
+/* Stationary gutter cell at the start of the header and all-day rows,
+   as wide as the time gutter so the strips line up with the hours */
 .week-gutter-spacer { 
-  width: var(--week-gutter-w, 19.0px);
+  width: var(--week-gutter-w);
   flex-shrink: 0;
-  border-right:  0px solid var(--color-border);
-  align-items: normal;
-  justify-content: center;
   cursor: default;
+}
+
+/* One week of date headers (a slot in the header track) */
+.week-header-days {
+  display: flex;
 }
 
 .week-day-header {
@@ -901,13 +919,13 @@ select:focus {
 
 .week-allday-row {
   display: flex;
+  align-items: flex-start; /* the strip keeps its content height, so the row scrolls it */
   flex-shrink: 0;
-  padding-right: 1px;
   border-bottom: 1px solid var(--color-border);
   /* height is set inline from the lane count (allDayBandHeight() in app.js)
      and may be held/animated during navigation; never use max-height here */
-  overflow-x: hidden;   /* clips chips that continue into the next week */
-  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-y: auto;     /* more than ALLDAY_MAX_LANES lanes: scrolls */
   scrollbar-width: none;       /*Firefox*/
   -ms-overflow-style: none;    /*IE, Edge*/
 }
@@ -916,10 +934,9 @@ select:focus {
   display: none; /*Chromium*/
 }
 
-/* One column per day, one grid row per lane */
+/* One week's lanes (a slot in the all-day track): one column per day,
+   one grid row per lane */
 .allday-days {
-  flex: 1;
-  min-width: 0;
   display: grid;
   grid-template-columns: repeat(var(--allday-cols, 7), 1fr);
   grid-auto-rows: var(--allday-lane-h, 16px);
@@ -992,14 +1009,8 @@ select:focus {
 
 /* -- Swipeable week paging ------------------------------------------- */
 
-.week-swipe-viewport {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  touch-action: pan-y;   /* vertical scroll stays native; horizontal is ours */
-}
-
+/* Every track (header, all-day, body, week number) holds the previous,
+   current and next week side by side and gets the same transform. */
 .week-track {
   display: flex;
   width: 300%;
@@ -1015,18 +1026,24 @@ select:focus {
   transition: transform 280ms cubic-bezier(.2, .8, .2, 1);
 }
 
-.week-track > .week-view {
+.week-track > * {
   flex: 0 0 33.3333%;
   width: 33.3333%;
   min-width: 0;
 }
 
-/* Isolate each week: work inside one pane (building, FLIPs) never
+/* Isolate each week: work inside one week (building, chip FLIPs) never
    re-lays out or re-paints its neighbours. The track's transform already
    makes it the containing block for fixed descendants, so this changes
    nothing else. */
-.week-track > .week-view {
+.week-track > .week-days,
+.week-track > .week-header-days,
+.week-track > .allday-days {
   contain: layout paint;
+}
+
+.week-num-track {
+  height: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1038,7 +1055,7 @@ select:focus {
 /* -- Time gutter ------------------------------------------ */
 
 .week-time-gutter {
-  width: var(--week-gutter-w, 20px);
+  width: var(--week-gutter-w);
   flex-shrink: 0;
   border-right: 1px solid var(--color-border);
   position: relative;
@@ -1058,8 +1075,8 @@ select:focus {
 }
 
 /* -- day columns ------------------------------------------ */
+/* One week of day columns (a slot in the body track) */
 .week-days {
-  flex: 1;
   display: flex;
 }
 
@@ -1125,6 +1142,13 @@ select:focus {
   transform: translateY(-50%);
   pointer-events: none;
   z-index: 3;
+}
+
+/* Fade when the current week slides in or out.
+   Same duration and curve as .week-track.settling. */
+.week-now-indicator.now-fading,
+.week-now-indicator-dot.now-fading {
+  transition: opacity 280ms cubic-bezier(.2, .8, .2, 1);
 }
 
 /* -- Week event chips ------------------------------------- */

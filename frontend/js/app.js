@@ -681,6 +681,9 @@ function renderCalendar() {
 
   elGrid.className = `calendar-grid view-${currentView}`;
 
+  // Coming from another view, the now indicator just appears, no fade.
+  if (currentView !== 'week') _nowOpacity = null;
+
   // Update the period label in the header
   if (currentView === 'month') {
     elPeriod.textContent = currentDate.toLocaleString('default', {
@@ -754,34 +757,87 @@ const OVERLAY_HEADER_PX  = 30;          // (~title + time line)
 const OVERLAY_INSET_PCT  = 10;          // % of the host's width left visible behind guest
 const ONE_HOUR_MS        = 60 * 60 * 1000;
 
+/*
+ * Layout of the week view
+ *
+ *   .week-view (frame, built once per render)
+ *     .week-header-row  [gutter: .bubble > week numbers]  [.week-strip > .week-track > 3 × .week-header-days]
+ *     .week-allday-row  [gutter]                          [.week-strip > .week-track > 3 × .allday-days]
+ *     .week-scroll > .week-body
+ *                       [.week-time-gutter]               [.week-strip > .week-track > 3 × .week-days]
+ *
+ * The gutter column never moves; only the strips slide. Slot i of every
+ * track is the same week (previous, current, next) and each slot is exactly
+ * one strip wide, so Sunday runs straight into the next Monday, and one
+ * transform (setTrackShift) moves all tracks in step, the week number in
+ * the bubble included. A single scroller holds the hours of all three
+ * weeks, so neighbours can never show different hours than the gutter.
+ */
 
+let weekStrips = null; // { frame, alldayRow, gutter, header, allday, body, num } of the mounted week view
+
+/** The tracks holding a pane's three slots, keyed like buildWeekPane()'s result. */
+function paneTracks() {
+  return [['header', weekStrips.header], ['allday', weekStrips.allday], ['days', weekStrips.body]];
+}
+
+/** Every track that slides, the week-number track included. */
+function allTracks() {
+  return [weekStrips.header, weekStrips.allday, weekStrips.body, weekStrips.num];
+}
+
+/**
+ * Shifts every track by `shift` weeks: 0 shows the current week, +1 the
+ * next one, -1 the previous one; fractions are a drag in progress.
+ * Percentages of each track's own width, so the narrow week-number track
+ * moves exactly one bubble per week while the strips move one week.
+ */
+function setTrackShift(shift) {
+  const t = `translateX(${(-1 - shift) * 100 / 3}%)`;
+  for (const track of allTracks()) track.style.transform = t;
+}
+
+/** 'dragging' (1:1, no transition), 'settling' (animated) or null (at rest). */
+function setTrackMode(mode) {
+  for (const track of allTracks()) {
+    track.classList.toggle('dragging', mode === 'dragging');
+    track.classList.toggle('settling', mode === 'settling');
+  }
+}
+
+/** Week numbers of the previous, current and next week, in the bubble's track. */
+function updateWeekNumbers() {
+  [...weekStrips.num.children].forEach((el, i) => {
+    el.textContent = getWeekNumber(startOfWeek(addDays(currentDate, 7 * (i - 1))));
+  });
+}
+
+function buildTimeGutter() {
+  const gutter = document.createElement('div');
+  gutter.className = 'week-time-gutter';
+  for (let h = 0; h < 24; h++) {
+    const label = document.createElement('div');
+    label.className = 'week-hour-label';
+    label.textContent = h === 0 ? '' : h;
+    gutter.appendChild(label);
+  }
+  return gutter;
+}
+
+/**
+ * Builds one week as three slots, one per track: its date headers, its
+ * all-day lanes and its day columns. None of them has a gutter.
+ * @returns {{header: HTMLElement, allday: HTMLElement, days: HTMLElement}}
+ */
 function buildWeekPane(baseDate) {
   elGrid.classList.remove('view-day');
   elGrid.classList.add('view-week');
 
   const monday = startOfWeek(baseDate);
 
-  // -- Outer wrapper ---
-  // .week-view is a flex colum that fills the grid container
-  const view = document.createElement('div');
-  view.className = 'week-view';
-
-  // -- Date header row ---
-  const headerRow = document.createElement('div');
-  headerRow.className = 'week-header-row';
-
-  const gutterSpacer = document.createElement('div');
-  const bubble = document.createElement('div');
-  const wn = document.createElement('span');
-  const weekNumber = getWeekNumber(monday); // get week number
-  wn.className = 'wdh-name';
-  wn.textContent = weekNumber;
-  bubble.className = 'bubble';
-  bubble.appendChild(wn);
-  gutterSpacer.className = 'week-gutter-spacer';
-  gutterSpacer.appendChild(bubble);
-
-  headerRow.appendChild(gutterSpacer);
+  // -- Date headers ---
+  const header = document.createElement('div');
+  header.className = 'week-header-days';
 
   for (let i = 0; i < _weekDayNum; i++) {
     const day = new Date(monday);
@@ -806,37 +862,11 @@ function buildWeekPane(baseDate) {
  
     hdr.appendChild(name);
     hdr.appendChild(num);
-    headerRow.appendChild(hdr);
+    header.appendChild(hdr);
   }
-  view.appendChild(headerRow);
 
-  // -- All-day band ---
-
-  const alldayRow = renderAllDayRow(monday, _weekDayNum); // sets dataset.naturalHeight
-  view.appendChild(alldayRow);
-
-  // -- scrollable body ---
-
-  const scroll = document.createElement('div');
-  scroll.className = 'week-scroll';
-  scroll.addEventListener('scroll', () => {// Only the visible pane leads
-    if (scroll === weekScrollEl) syncScrollAcrossPanes(scroll);
-  });
-
-  const body = document.createElement('div');
-  body.className = 'week-body';
-
-  // -- Time gutter ---
-
-  const gutter = document.createElement('div');
-  gutter.className = 'week-time-gutter';
-  for (let h = 0; h < 24; h++) {
-    const label = document.createElement('div');
-    label.className = 'week-hour-label';
-    label.textContent = h === 0 ? '' : h;
-    gutter.appendChild(label);
-  }
-  body.appendChild(gutter);
+  // -- All-day lanes ---
+  const allday = renderAllDayDays(monday, _weekDayNum); // sets dataset.naturalHeight
 
   // -- Day columns ---
 
@@ -959,15 +989,16 @@ function buildWeekPane(baseDate) {
  
     // ── Click-to-add ─────────────────────────────────────────────
     // When the user clicks an empty area, compute which hour/minute
-    // was clicked using the scroll container's scrollTop.
+    // was clicked from the pointer's offset into the column.
     col.addEventListener('click', (e) => {
       // Ignore clicks that landed on an event chip
       if (e.target.closest('.week-event')) return;
       // Ignore during resizing
       if (e.target.closest('.week-event-outline')) return;
  
-      const scrollRect = scroll.getBoundingClientRect();
-      const yInContent = (e.clientY - scrollRect.top) + scroll.scrollTop;
+      // The column starts at the top of the hours, so its rect already
+      // accounts for how far the shared scroller is scrolled.
+      const yInContent = e.clientY - col.getBoundingClientRect().top;
  
       // Snap to the nearest 15 minutes
       const totalMins   = Math.round((yInContent / HOUR_H) * 60 / 15) * 15;
@@ -985,11 +1016,7 @@ function buildWeekPane(baseDate) {
     daysWrap.appendChild(col)
   }
 
-  body.appendChild(daysWrap);
-  scroll.appendChild(body);
-  view.appendChild(scroll);
-
-  return { el: view, scrollEl: scroll, alldayRow };
+  return { header, allday, days: daysWrap };
 }
 
 function navigate(direction) {
@@ -1013,13 +1040,9 @@ function navigate(direction) {
  * @param {number} direction - The direction to slide (1 for next, -1 for previous).
  */
 function slideToWeek(direction) {
-  if (trackBusy || !weekTrackEl) return;
+  if (trackBusy || !weekStrips?.frame.isConnected) return;
   trackBusy = true;
-  if (weekScrollEl) {
-    _savedScrollTop = weekScrollEl.scrollTop;
-    syncScrollAcrossPanes(weekScrollEl);
-  }
-  ensureNeighbourPanes(); // the incoming pane may still be a placeholder
+  ensureNeighbourPanes(); // the incoming week may still be a placeholder
   holdAllDayHeights();    // one band height across all weeks while sliding
   settleTrack(direction);
 }
@@ -1027,11 +1050,11 @@ function slideToWeek(direction) {
 // --- swipe to navigate ------------------------------
 
 const SWIPE_LOCK_PX        = 8;    // movement before we decide horizontal vs. vertical
-const SWIPE_COMMIT_RATIO   = 0.22; // fraction of viewport width that commits a page change
+const SWIPE_COMMIT_RATIO   = 0.22; // fraction of the strip width that commits a page change
 const SWIPE_COMMIT_VELOCITY = 0.5; // px/ms — a fast flick commits even if short
 
-function bindWeekSwipeGestures(viewport) {
-  viewport.addEventListener('pointerdown', onWeekSwipeStart);
+function bindWeekSwipeGestures(frame) {
+  frame.addEventListener('pointerdown', onWeekSwipeStart);
 }
 
 function onWeekSwipeStart(e) {
@@ -1046,8 +1069,8 @@ function onWeekSwipeStart(e) {
     startX: e.clientX, startY: e.clientY,
     lastX: e.clientX, lastT: performance.now(),
     velocity: 0,
+    width: 0,     // strip width, measured when the swipe locks
     locked: null, // null = undecided, 'x' = swiping, 'y' = handed back to native scroll
-    viewport: e.currentTarget,
   };
 
   document.addEventListener('pointermove', onWeekSwipeMove);
@@ -1068,16 +1091,14 @@ function onWeekSwipeMove(e) {
     if (weekDrag.locked === 'y') { teardownWeekSwipe(); return; } // it's a vertical scroll
 
     if (chipDrag && !chipDrag.active) cancelPendingChipDrag();  // a swipe, not a long-press
-    if (weekScrollEl) {
-      _savedScrollTop = weekScrollEl.scrollTop;   // restored by finishWeekChange()
-      syncScrollAcrossPanes(weekScrollEl);        // neighbours show the same hours while dragging
-    }
+
+    // All strips are equally wide; the body's stands for all of them.
+    weekDrag.width = weekStrips.body.parentNode.getBoundingClientRect().width;
 
     trackBusy = true;
     ensureNeighbourPanes(); // neighbours become visible while dragging
     holdAllDayHeights();
-    weekTrackEl.classList.add('dragging');
-    weekTrackEl.classList.remove('settling');
+    setTrackMode('dragging');
     document.addEventListener('touchmove', blockSwipeTouchScroll, { passive: false });
   }
 
@@ -1088,13 +1109,16 @@ function onWeekSwipeMove(e) {
   weekDrag.lastT = now;
 
   e.preventDefault();
-  weekTrackEl.style.transform = `translateX(calc(-33.3333% + ${Math.round(dx)}px))`;
+  if (weekDrag.width <= 0) return;
+  const shift = -dx / weekDrag.width; // 1:1 with the finger: one strip width = one week
+  setTrackShift(shift);
+  setNowOpacity(nowVisibility(shift));
 }
 
 function onWeekSwipeEnd(e) {
   if (!weekDrag || e.pointerId !== weekDrag.pointerId) return;
 
-  const { viewport, velocity, locked, startX } = weekDrag;
+  const { velocity, locked, startX, width } = weekDrag;
 
   const dx = e.clientX - startX;
 
@@ -1103,7 +1127,6 @@ function onWeekSwipeEnd(e) {
 
   swallowNextClick(); // real drag happened; the browser's ghost click must not open a new event
 
-  const width = viewport.getBoundingClientRect().width;
   const committed = width > 0 &&
     (Math.abs(dx) > width * SWIPE_COMMIT_RATIO || Math.abs(velocity) > SWIPE_COMMIT_VELOCITY);
 
@@ -1138,112 +1161,166 @@ function swallowNextClick() {
  */
 function mountWeekSwipe(fromAllDayHeight = null) {
   cancelNeighbourBuild();
+  if (weekDrag) teardownWeekSwipe();
+  trackBusy = false; // a slide interrupted by a re-render never gets its transitionend
 
   // Only the visible week is built now. The neighbours start as empty
   // placeholders and are built once the band's FLIP is over (or right away
   // if a slide starts first), so their cost never lands inside the animation.
-  const currentPane = buildWeekPane(currentDate);
-  if (fromAllDayHeight) freezeAllDayHeight(currentPane.alldayRow, fromAllDayHeight);
+  const current = buildWeekPane(currentDate);
+  const prev    = pendingWeekPane(addDays(currentDate, -7));
+  const next    = pendingWeekPane(addDays(currentDate, +7));
 
-  const viewport = document.createElement('div');
-  viewport.className = 'week-swipe-viewport';
+  const makeStrip = (key) => {
+    const track = document.createElement('div');
+    track.className = 'week-track';
+    track.append(prev[key], current[key], next[key]);
+    const strip = document.createElement('div');
+    strip.className = 'week-strip';
+    strip.appendChild(track);
+    return { strip, track };
+  };
 
-  const track = document.createElement('div');
-  track.className = 'week-track';
-  track.appendChild(pendingWeekPane(addDays(currentDate, -7)));
-  track.appendChild(currentPane.el);
-  track.appendChild(pendingWeekPane(addDays(currentDate, +7)));
+  const gutterCell = () => {
+    const el = document.createElement('div');
+    el.className = 'week-gutter-spacer';
+    return el;
+  };
 
-  viewport.appendChild(track);
-  elGrid.appendChild(viewport);
+  // -- Header row: week-number bubble + date headers ---
+  const headerRow = document.createElement('div');
+  headerRow.className = 'week-header-row';
 
-  weekTrackEl  = track;
-  weekScrollEl = currentPane.scrollEl;
+  const numTrack = document.createElement('div');
+  numTrack.className = 'week-track week-num-track';
+  for (let i = 0; i < 3; i++) {
+    const n = document.createElement('span');
+    n.className = 'wdh-name week-num';
+    numTrack.appendChild(n);
+  }
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.appendChild(numTrack);
+  const headerGutter = gutterCell();
+  headerGutter.appendChild(bubble);
+
+  const header = makeStrip('header');
+  headerRow.append(headerGutter, header.strip);
+
+  // -- All-day band: one row for all three weeks ---
+  const alldayRow = document.createElement('div');
+  alldayRow.className = 'week-allday-row';
+  const allday = makeStrip('allday');
+  alldayRow.append(gutterCell(), allday.strip);
+  alldayRow.dataset.naturalHeight = current.allday.dataset.naturalHeight;
+  alldayRow.style.height = fromAllDayHeight || alldayRow.dataset.naturalHeight;
+
+  // -- Scrollable body: stationary hours + sliding day columns ---
+  const scroll = document.createElement('div');
+  scroll.className = 'week-scroll';
+  const body = document.createElement('div');
+  body.className = 'week-body';
+  const gutter = buildTimeGutter();
+  const days = makeStrip('days');
+  body.append(gutter, days.strip);
+  scroll.appendChild(body);
+
+  const frame = document.createElement('div');
+  frame.className = 'week-view';
+  frame.append(headerRow, alldayRow, scroll);
+  elGrid.appendChild(frame);
+
+  weekStrips = {
+    frame, alldayRow, gutter,
+    header: header.track, allday: allday.track, body: days.track, num: numTrack,
+  };
+  weekTrackEl  = days.track; // leads: its transitionend ends a slide
+  weekScrollEl = scroll;
+  updateWeekNumbers();
 
   if (_savedScrollTop !== null) {
     weekScrollEl.scrollTop = _savedScrollTop;
     _savedScrollTop = null;
   }
-  syncScrollAcrossPanes(weekScrollEl);
   updateNowIndicator();
 
   const flipped = fromAllDayHeight
-    ? flipAllDayHeight(currentPane.alldayRow, fromAllDayHeight)
+    ? flipAllDayHeight(alldayRow, fromAllDayHeight)
     : Promise.resolve();
   scheduleNeighbourBuild(flipped);
 
-  bindWeekSwipeGestures(viewport);
+  bindWeekSwipeGestures(frame);
 }
 
-function settleTrack(direction) {
-  weekTrackEl.classList.remove('dragging');
-  weekTrackEl.classList.add('settling');
-  weekTrackEl.style.transform = `translateX(${direction > 0 ? -200 / 3 : 0}%)`;
+/**
+ * Animates every track to `shift` and calls onDone when it gets there.
+ * If the tracks already are there, no transitionend would ever come, so
+ * onDone runs right away instead of leaving trackBusy stuck.
+ */
+function animateTracksTo(shift, onDone) {
+  const before = weekTrackEl.style.transform;
+  setTrackMode('settling');
+  setTrackShift(shift);
+  if (weekTrackEl.style.transform === before) { onDone(); return; }
 
   weekTrackEl.addEventListener('transitionend', function onEnd(e) {
     // transitionend bubbles: ignore chip FLIPs etc. inside the track
     if (e.target !== weekTrackEl || e.propertyName !== 'transform') return;
     weekTrackEl.removeEventListener('transitionend', onEnd);
-    finishWeekChange(direction);
+    onDone();
   });
 }
 
-function cancelSwipe() {
-  _savedScrollTop = null;
-  weekTrackEl.classList.remove('dragging');
-  weekTrackEl.classList.add('settling');
-  weekTrackEl.style.transform = 'translateX(-33.3333%)';
+function settleTrack(direction) {
+  setNowOpacity(nowVisibility(direction), true); // fades in step with the slide
+  animateTracksTo(direction, () => finishWeekChange(direction));
+}
 
-  weekTrackEl.addEventListener('transitionend', function onEnd(e) {
-    // transitionend bubbles: ignore chip FLIPs etc. inside the track
-    if (e.target !== weekTrackEl || e.propertyName !== 'transform') return;
-    weekTrackEl.removeEventListener('transitionend', onEnd);
-    weekTrackEl.classList.remove('settling');
+function cancelSwipe() {
+  setNowOpacity(nowVisibility(0), true);
+  animateTracksTo(0, () => {
+    setTrackMode(null);
     releaseAllDayHold(); // same week again: back to its own band height
     trackBusy = false;
   });
 }
 
 function finishWeekChange(direction) {
-  const track = weekTrackEl;
-  const [prevEl, currentEl, nextEl] = track.children;
-  const incomingPane = direction > 0 ? nextEl : prevEl; // slid fully into view
-  const droppedPane  = direction > 0 ? prevEl : nextEl; // two weeks away now
-  const outgoingRow  = currentEl.querySelector('.week-allday-row');
-  const incomingRow  = incomingPane.querySelector('.week-allday-row');
-  // The incoming band was held at the on-screen height when the slide
-  // started (holdAllDayHeights); that's where its FLIP begins.
-  const fromHeight = displayedAllDayHeight(incomingRow);
+  const incomingIdx = direction > 0 ? 2 : 0; // slid fully into view
+  const droppedIdx  = direction > 0 ? 0 : 2; // two weeks away now
+  const incomingAllday = weekStrips.allday.children[incomingIdx];
+  // The band was held at the on-screen height when the slide started
+  // (holdAllDayHeights); that's where its FLIP begins.
+  const fromHeight = displayedAllDayHeight(weekStrips.alldayRow);
 
   currentDate = addDays(currentDate, 7 * direction);
   elPeriod.textContent = weekRangeLabel(currentDate);
 
-  // Swap only the pane that fell off for a cheap placeholder. Panes that
-  // stay are not detached: re-inserting them (track.innerHTML = '') threw
-  // away their layout and layers and forced a full style/layout/raster of
-  // all three weeks in exactly the frames the FLIP was starting.
+  // Swap only the week that fell off for a cheap placeholder. Slots that
+  // stay are not detached: re-inserting them would throw away their layout
+  // and layers and force a full style/layout/raster of all three weeks in
+  // exactly the frames the FLIP is starting.
   const placeholder = pendingWeekPane(addDays(currentDate, direction > 0 ? 7 : -7));
-  droppedPane.remove();
-  direction > 0 ? track.appendChild(placeholder) : track.prepend(placeholder);
-
-  // Snap back to centered, instantly — the visible pane doesn't move.
-  // Without .settling the track has no transition, so no forced reflow needed.
-  track.classList.remove('settling');
-  track.style.transform = 'translateX(-33.3333%)';
-
-  // The remaining neighbour takes the height the new current pane is
-  // FLIPping *to* (a stale older height is what caused the original bug).
-  freezeAllDayHeight(outgoingRow, incomingRow.dataset.naturalHeight);
-
-  weekScrollEl = incomingPane.querySelector('.week-scroll');
-  if (_savedScrollTop !== null) {
-    if (weekScrollEl.scrollTop !== _savedScrollTop) weekScrollEl.scrollTop = _savedScrollTop;
-    _savedScrollTop = null;
+  for (const [key, track] of paneTracks()) {
+    track.children[droppedIdx].remove();
+    direction > 0 ? track.appendChild(placeholder[key]) : track.prepend(placeholder[key]);
   }
-  syncScrollAcrossPanes(weekScrollEl);
+
+  // Snap back to centered, instantly — the visible week doesn't move.
+  // Without .settling the tracks have no transition. The week numbers are
+  // relabelled in the same frame, so the bubble doesn't change either.
+  setTrackMode(null);
+  setTrackShift(0);
+  updateWeekNumbers();
+
+  const row = weekStrips.alldayRow;
+  row.scrollTop = 0; // the incoming week's lanes start at the top
+  row.dataset.naturalHeight =
+    incomingAllday.dataset.naturalHeight ?? `${allDayBandHeight(0)}px`;
+
   updateNowIndicator();
 
-  scheduleNeighbourBuild(flipAllDayHeight(incomingRow, fromHeight));
+  scheduleNeighbourBuild(flipAllDayHeight(row, fromHeight));
 
   trackBusy = false;
 }
@@ -1252,38 +1329,35 @@ function finishWeekChange(direction) {
 
 let _neighbourBuild = null; // pending scheduleNeighbourBuild() job
 
-/** Empty stand-in for a week pane that hasn't been built yet. */
+/** Empty stand-ins for the three slots of a week that hasn't been built yet. */
 function pendingWeekPane(date) {
-  const el = document.createElement('div');
-  el.className = 'week-view week-pane-pending';
-  el._weekDate = date;
-  return el;
+  const make = () => {
+    const el = document.createElement('div');
+    el.className = 'week-pane-pending';
+    el._weekDate = date;
+    return el;
+  };
+  return { header: make(), allday: make(), days: make() };
 }
 
 /**
- * Builds every placeholder pane in the track now. Called before anything
+ * Builds every placeholder week in the tracks now. Called before anything
  * can show a neighbour (slide/swipe start) and by the deferred job.
  */
 function ensureNeighbourPanes() {
   cancelNeighbourBuild();
-  if (!weekTrackEl) return;
+  if (!weekStrips) return;
 
-  const currentRow = weekTrackEl.children[1]?.querySelector('.week-allday-row');
-  const target = currentRow?.dataset.naturalHeight;
   let built = false;
-
-  for (const el of [...weekTrackEl.children]) {
-    if (!el.classList.contains('week-pane-pending')) continue;
-    const pane = buildWeekPane(el._weekDate);
-    if (target) freezeAllDayHeight(pane.alldayRow, target);
-    el.replaceWith(pane.el);
+  for (let i = 0; i < 3; i++) {
+    const slot = weekStrips.body.children[i];
+    if (!slot?.classList.contains('week-pane-pending')) continue;
+    const pane = buildWeekPane(slot._weekDate);
+    for (const [key, track] of paneTracks()) track.children[i].replaceWith(pane[key]);
     built = true;
   }
 
-  if (built && weekScrollEl) {
-    syncScrollAcrossPanes(weekScrollEl);
-    updateNowIndicator();
-  }
+  if (built) updateNowIndicator(); // today may be in a week that was just built
 }
 
 /** Builds the placeholders once `after` settles and the browser is idle. */
@@ -1311,14 +1385,6 @@ function cancelNeighbourBuild() {
   _neighbourBuild = null;
 }
 
-function syncScrollAcrossPanes(sourceScrollEl) {
-  if (!weekTrackEl) return;
-  const top = sourceScrollEl.scrollTop;
-  weekTrackEl.querySelectorAll('.week-scroll').forEach(el => {
-    if (el !== sourceScrollEl) el.scrollTop = top;
-  });
-}
-
 function freezeAllDayHeight(row, heightPx) {
   cancelAllDayFlip(row); // a running FLIP must not overwrite the held value
   row.style.height = heightPx;
@@ -1326,37 +1392,29 @@ function freezeAllDayHeight(row, heightPx) {
 
 /**
  * Height of an all-day band as it is on screen (mid-FLIP values included).
- * Without an argument: the band of the visible week pane, or null if no
- * week view is mounted.
+ * Without an argument: the band of the mounted week view, or null if no
+ * week view is on screen.
  */
 function displayedAllDayHeight(row = null) {
   if (!row) {
-    if (!weekTrackEl?.isConnected) return null;
-    row = weekTrackEl.children[1]?.querySelector('.week-allday-row');
-    if (!row) return null;
+    if (!weekStrips?.frame.isConnected) return null;
+    row = weekStrips.alldayRow;
   }
   return row.style.height || getComputedStyle(row).height;
 }
 
 /**
- * Holds all three bands at the height currently on screen, for the whole
- * slide or drag. A FLIP still running on the visible band stops where it is.
+ * Holds the band at the height currently on screen for the whole slide or
+ * drag. A FLIP still running stops where it is.
  */
 function holdAllDayHeights() {
-  if (!weekTrackEl) return;
-  const rows = [...weekTrackEl.children].map(el => el.querySelector('.week-allday-row'));
-  const h = displayedAllDayHeight(rows[1]);
-  for (const row of rows) if (row) freezeAllDayHeight(row, h);
+  const row = weekStrips?.alldayRow;
+  if (row) freezeAllDayHeight(row, displayedAllDayHeight(row));
 }
 
-/** After a cancelled swipe: the visible band FLIPs back to its own height. */
+/** After a cancelled swipe: the band FLIPs back to the current week's height. */
 function releaseAllDayHold() {
-  const [prevEl, currentEl, nextEl] = weekTrackEl.children;
-  const row = currentEl.querySelector('.week-allday-row');
-  for (const el of [prevEl, nextEl]) {
-    const r = el.querySelector('.week-allday-row');
-    if (r) freezeAllDayHeight(r, row.dataset.naturalHeight); // neighbours mirror the target
-  }
+  const row = weekStrips.alldayRow;
   flipAllDayHeight(row, displayedAllDayHeight(row));
 }
 
@@ -1380,24 +1438,16 @@ function allDayBandHeight(lanes) {
 }
 
 /**
- * Builds the all-day band for one week.
+ * Builds the all-day lanes of one week (its slot in the all-day track).
  * An event running past either edge of the week is clipped there and gets
  * square corners on that side (.clip-start / .clip-end), so consecutive weeks
  * read as one continuous chip.
  *
  * @param {Date} weekStart - first day of the week (Monday)
  * @param {number} dayCount
- * @returns {HTMLElement}
+ * @returns {HTMLElement} the .allday-days grid, with dataset.naturalHeight
  */
-function renderAllDayRow(weekStart, dayCount = 7) {
-  const row = document.createElement('div');
-  row.className = 'week-allday-row';
-
-  // Reuses .week-gutter-spacer so the columns line up with the time grid below
-  const spacer = document.createElement('div');
-  spacer.className = 'week-gutter-spacer';
-  row.appendChild(spacer);
-
+function renderAllDayDays(weekStart, dayCount = 7) {
   const wrap = document.createElement('div');
   wrap.className = 'allday-days';
   wrap.style.setProperty('--allday-cols', dayCount);
@@ -1455,10 +1505,9 @@ function renderAllDayRow(weekStart, dayCount = 7) {
     seg.lane = lane;
   }
 
-  // The week's own band height; navigation may hold the band at another
-  // height for a while and FLIPs back to this one (flipAllDayHeight).
-  row.dataset.naturalHeight = `${allDayBandHeight(lanes.length)}px`;
-  row.style.height = row.dataset.naturalHeight;
+  // The band height this week needs; the shared band takes it over when the
+  // week is shown, FLIPping from whatever it held (flipAllDayHeight).
+  wrap.dataset.naturalHeight = `${allDayBandHeight(lanes.length)}px`;
 
   // -- Chips ---------------------------
 
@@ -1511,8 +1560,7 @@ function renderAllDayRow(weekStart, dayCount = 7) {
     openNewEventModal(day, '', day, true);
   });
 
-  row.appendChild(wrap);
-  return row;
+  return wrap;
 }
 
 /* Determine week number of the current week*/
@@ -3955,34 +4003,88 @@ function formError(element) {
     setTimeout(() => { element.style.color = ''; }, 2000);
 }
 
-function updateNowIndicator() {
-  // Remove any existing indicator(s) from a previous tick
-  document.querySelectorAll('.week-now-indicator').forEach(el => el.remove());
-  document.querySelectorAll('.week-now-indicator-dot').forEach(el => el.remove());
+// --- Now indicator ------------------------------------------
+//
+// The line sits in today's column and slides with its week; the dot sits in
+// the stationary gutter. Both share one opacity: how much of today's week is
+// on screen. A drag sets it every frame, a slide fades it alongside the
+// tracks (same duration and curve as .week-track.settling), so the
+// indicator fades out when you leave the current week and in when you return.
 
+let _nowOpacity = null; // what the indicator shows right now; null = nothing shown yet
+
+/** Today's week relative to the current one, in weeks (0 = this week). */
+function todayWeekOffset() {
+  return dayDiff(startOfWeek(currentDate), startOfWeek(new Date())) / 7;
+}
+
+/** Share of today's week on screen when the tracks are shifted by `shift` weeks. */
+function nowVisibility(shift = 0) {
+  return Math.max(0, Math.min(1, 1 - Math.abs(shift - todayWeekOffset())));
+}
+
+function nowIndicatorEls() {
+  return weekStrips?.frame.querySelectorAll('.week-now-indicator, .week-now-indicator-dot') ?? [];
+}
+
+/** animate: fade over the slide's duration instead of jumping (drags jump). */
+function setNowOpacity(value, animate = false) {
+  _nowOpacity = value;
+  const fade = animate && !prefersReducedMotion();
+  for (const el of nowIndicatorEls()) {
+    el.classList.toggle('now-fading', fade);
+    el.style.opacity = value;
+  }
+}
+
+function updateNowIndicator() {
   // Only relevant in week
-  if (currentView !== 'week') return;
+  if (currentView !== 'week' || !weekStrips?.frame.isConnected) return;
 
   const now = new Date();
-  const todayCol = document.querySelector('.week-day-col.today');
-  if (!todayCol) return; // today not in the current week
+  const topPx = (now.getHours() + now.getMinutes() / 60) * HOUR_H;
+  const created = [];
 
-  const fractionalHour = now.getHours() + now.getMinutes() / 60;
-  const topPx = fractionalHour * HOUR_H;
-
-  const line = document.createElement('div');
-  line.className = 'week-now-indicator';
-  line.style.top = `${topPx}px`;
-  todayCol.appendChild(line);
-
-  // Add the dot to the time gutter of the same week (the first gutter in the
-  // document belongs to the off-screen previous week)
-  const gutter = todayCol.closest('.week-view')?.querySelector('.week-time-gutter');
-  if (gutter) {
-    const dot = document.createElement('div');
+  // Dot: always present in the stationary gutter; opacity decides if it shows.
+  let dot = weekStrips.gutter.querySelector('.week-now-indicator-dot');
+  if (!dot) {
+    dot = document.createElement('div');
     dot.className = 'week-now-indicator-dot';
-    dot.style.top = `${topPx}px`;
-    gutter.appendChild(dot);
+    weekStrips.gutter.appendChild(dot);
+    created.push(dot);
+  }
+  dot.style.top = `${topPx}px`;
+
+  // Line: in today's column, in whichever of the three weeks has it.
+  const todayCol = weekStrips.body.querySelector('.week-day-col.today');
+  let line = weekStrips.body.querySelector('.week-now-indicator');
+  if (!todayCol) {
+    line?.remove(); // today isn't in any built week
+  } else {
+    if (!line) {
+      line = document.createElement('div');
+      line.className = 'week-now-indicator';
+      created.push(line);
+    }
+    if (line.parentNode !== todayCol) todayCol.appendChild(line); // e.g. after midnight
+    line.style.top = `${topPx}px`;
+  }
+
+  // New elements join at the opacity the indicator has now.
+  for (const el of created) el.style.opacity = _nowOpacity ?? 0;
+
+  // While a slide or drag runs, the gesture owns the opacity.
+  if (trackBusy) return;
+
+  const target = nowVisibility(0);
+  if (_nowOpacity === null) {
+    setNowOpacity(target); // first week view: just show it
+  } else if (target !== _nowOpacity) {
+    // e.g. "Today" from another week, or midnight into a new week: fade.
+    // Resolve the starting opacity of fresh elements first, or there is
+    // nothing to transition from.
+    for (const el of created) getComputedStyle(el).opacity;
+    setNowOpacity(target, true);
   }
 }
 
@@ -4119,9 +4221,9 @@ function cubicBezier(x1, y1, x2, y2) {
  * the band pulls the grid up with it for the rest of the way. If the user
  * scrolls during the FLIP, their scrolling is kept.
  *
- * Each frame changes one height inside a layout-contained pane and one
- * scroll offset, and the grid's content doesn't move on screen, so frames
- * stay cheap. A slow frame advances the animation by at most
+ * Each frame changes one height and one scroll offset, the weeks inside the
+ * tracks are layout-contained, and the grid's content doesn't move on
+ * screen, so frames stay cheap. A slow frame advances the animation by at most
  * ALLDAY_FLIP_MAX_STEP, so a hiccup delays the FLIP instead of skipping it.
  *
  * @returns {Promise<void>} settles when the FLIP ends or is cancelled
