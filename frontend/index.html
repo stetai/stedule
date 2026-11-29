@@ -56,7 +56,7 @@
          trigger of the jump-to-date picker below. -->
     <h1 class="period-label">
       <button id="period-btn" class="period-btn" type="button"
-              aria-haspopup="dialog" aria-expanded="false" aria-controls="date-jump">
+              aria-haspopup="dialog" aria-expanded="false">
         <span id="current-period" class="period-text" aria-live="polite">Hmmm...</span>
         <svg class="period-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
       </button>
@@ -98,19 +98,6 @@
       </button>
     </div>
 
-    <!-- Jump to date: a month calendar under the title (renderDateJump() in app.js) -->
-    <div class="date-jump" id="date-jump" role="dialog" aria-label="Jump to date">
-      <div class="dj-head">
-        <button class="hdr-icon-btn" id="dj-prev" type="button" aria-label="Previous month" title="Previous month">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <span class="dj-title" id="dj-title" aria-live="polite"></span>
-        <button class="hdr-icon-btn" id="dj-next" type="button" aria-label="Next month" title="Next month">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-      </div>
-      <div class="dj-grid" id="dj-grid" role="grid"></div>
-    </div>
 
   </header>
 

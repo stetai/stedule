@@ -43,6 +43,7 @@
                          rgba(255, 101, 101, 0.06)
                        );
   --color-danger:      #ff2323;   /* clearer red for destructive actions */
+  --color-today-soft:  rgba(255, 101, 101, 0.16); /* flat tint of --color-today (date picker) */
 
   /* Spacing */
   --space-xs:  4px;
@@ -378,109 +379,6 @@ select {
 
 .hdr-icon-btn:active { opacity: 0.8; }
 
-/* -- Jump to date ------------------------------------------------ */
-
-.date-jump {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: var(--dj-left, var(--space-md));    /* under the title (set from app.js) */
-  width: 304px;
-  padding: var(--space-sm) var(--space-sm) var(--space-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-4px);
-  transition: opacity 0.15s, transform 0.15s, visibility 0s 0.15s;
-}
-
-.date-jump.open {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition: opacity 0.15s, transform 0.15s;
-}
-
-.dj-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-xs);
-}
-
-.dj-title {
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
-/* Rows share one template: week number + seven days */
-.dj-grid { display: grid; gap: 2px; }
-
-.dj-row {
-  display: grid;
-  grid-template-columns: 28px repeat(7, 1fr);
-  border-radius: var(--radius-sm);
-}
-
-.dj-weekdays > span {
-  padding: var(--space-xs) 0;
-  text-align: center;
-  font-size: 0.68rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--color-text-muted);
-}
-
-.dj-day,
-.dj-wk {
-  height: 34px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  font-family: var(--font-numeric);
-  cursor: pointer;
-}
-
-.dj-day {
-  font-size: 0.82rem;
-  color: var(--color-text);
-}
-
-.dj-wk {
-  font-size: 0.68rem;
-  color: var(--color-text-muted);
-}
-
-.dj-day.out   { color: var(--color-text-muted); opacity: 0.55; }
-.dj-day.today { color: var(--color-today); font-weight: 600; }
-
-.dj-day:focus-visible,
-.dj-wk:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-
-/* Week view: a pick means a week, so whole rows react. The week on screen
-   is outlined (like the active arrows of the drag bar), so it stays
-   distinguishable from the row under the pointer. */
-.dj-grid[data-mode="week"] .dj-row:not(.dj-weekdays):hover { background: var(--color-surface-2); }
-.dj-grid[data-mode="week"] .dj-row.is-shown { box-shadow: inset 0 0 0 1px var(--color-text-muted); }
-.dj-row.is-shown .dj-wk { color: var(--color-text); }
-
-/* Month and day view: single days react */
-.dj-grid:not([data-mode="week"]) .dj-day:hover { background: var(--color-surface-2); }
-.dj-day.is-shown { box-shadow: inset 0 0 0 1px var(--color-text-muted); }
-
-@media (prefers-reduced-motion: reduce) {
-  .date-jump,
-  .date-jump.open { transition: none; }
-  .period-chevron { transition: none; }
-}
-
 /* -- Touch screens: larger targets ------------------------------ */
 
 @media (pointer: coarse) {
@@ -500,12 +398,6 @@ select {
 
   .seg-views { flex: 1; }   /* fills the rest of the second row */
 
-  /* The picker spans the header, with the screen margin on both sides */
-  .date-jump {
-    left: var(--space-sm);
-    right: var(--space-sm);
-    width: auto;
-  }
 }
 
 /* Very narrow phones: tighter segments so "Review" still fits.
@@ -1019,6 +911,7 @@ input[type="text"],
 input[type="date"],
 input[type="time"],
 input[type="number"],
+.date-field-btn,
 textarea {
   width: 100%;
   padding: var(--space-sm) var(--space-sm);
@@ -2309,4 +2202,180 @@ input[type="range"].review-range:focus-visible::-webkit-slider-thumb {
     justify-content: flex-end;
     padding-left: var(--space-lg);
   }
+}
+/* ============================================================
+   DAY PICKER (day-picker.js)
+   The one calendar used everywhere a date is chosen: the header's
+   jump-to-date and the date fields of the event dialog.
+============================================================ */
+
+.day-picker {
+  position: fixed;              /* placed by DayPicker.position() */
+  z-index: 130;                 /* above the dialogs (100–120) it can open from */
+  padding: var(--space-sm) var(--space-sm) var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s, transform 0.15s, visibility 0s 0.15s;
+}
+
+.day-picker.above { transform: translateY(4px); }
+
+.day-picker.open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.dp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xs);
+}
+
+/* The title steps out a level (days → months → years) */
+.dp-title {
+  padding: 4px var(--space-sm);
+  border: 0;
+  border-radius: var(--control-r);
+  background: transparent;
+  color: var(--color-text);
+  font: 600 0.95rem var(--font-ui);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.dp-title:hover:not(:disabled) { background: var(--color-surface-2); }
+.dp-title:disabled             { cursor: default; }
+.dp-title.is-current           { color: var(--color-today); }  /* today's month / year */
+
+.dp-title:focus-visible,
+.dp-day:focus-visible,
+.dp-wk:focus-visible,
+.dp-cell:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+/* -- days: week number + seven days per row ---------------------- */
+
+.dp-days { display: grid; gap: 2px; }
+
+.dp-row {
+  --dp-wk-w: 28px;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--dp-wk-w) repeat(7, 1fr);
+}
+
+.dp-weekdays > span {
+  padding: var(--space-xs) 0;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+.dp-day,
+.dp-wk,
+.dp-cell {
+  position: relative;           /* above the row highlight */
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dp-day,
+.dp-wk {
+  height: 34px;
+  font-family: var(--font-numeric);
+}
+
+.dp-day   { font-size: 0.82rem; color: var(--color-text); }
+.dp-wk    { font-size: 0.68rem; color: var(--color-text-muted); }
+.dp-day.out   { color: var(--color-text-muted); opacity: 0.55; }
+.dp-day.today { color: var(--color-today); font-weight: 600; }
+
+/* Week picks (header in week view): whole rows react. The highlight covers
+   the days only, not the week number. */
+.dp-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 var(--dp-wk-w);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+
+.day-picker[data-select="week"] .dp-row:not(.dp-weekdays):hover::before { background: var(--color-surface-2); }
+.day-picker[data-select="week"] .dp-row.is-shown::before               { background: var(--color-today-soft); }
+.dp-row.is-shown .dp-wk { color: var(--color-text); }
+
+/* Day picks: single days react; the chosen day is tinted */
+.day-picker:not([data-select="week"]) .dp-day:hover { background: var(--color-surface-2); }
+.dp-day.is-shown { background: var(--color-today-soft); }
+
+/* -- months / years: a 3 × 4 grid --------------------------------- */
+
+.dp-cells {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.dp-cell {
+  height: 52px;                 /* 4 rows ≈ the height of the days level */
+  font: 500 0.85rem var(--font-ui);
+  color: var(--color-text);
+}
+
+.day-picker[data-level="years"] .dp-cell { font-family: var(--font-numeric); }
+
+.dp-cell:hover    { background: var(--color-surface-2); }
+.dp-cell.today    { color: var(--color-today); font-weight: 600; }   /* this month / this year */
+.dp-cell.is-shown { background: var(--color-today-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .day-picker,
+  .day-picker.open { transition: none; }
+}
+
+/* -- Date fields (upgradeDateInput) -------------------------------- */
+
+.date-field { width: 100%; }
+
+.date-field-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.date-field-btn:focus-visible,
+.date-field-btn[aria-expanded="true"] {
+  border-color: var(--color-accent);
+}
+
+.date-field-btn.is-empty .date-field-text { color: var(--color-text-muted); }
+
+.date-field-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
