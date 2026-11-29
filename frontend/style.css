@@ -423,7 +423,6 @@ select {
   flex-direction: column;
   overflow: hidden;
   padding: var(--space-md);
-  padding-bottom: 0;
   gap: var(--space-xs);
 }
 
@@ -683,6 +682,10 @@ select {
   font-size: 0.95rem;
   color: var(--color-text-muted);
   white-space: nowrap;
+  /* Same height whether empty or filled: the drag-drop zone takes the
+     bar's measured height, and the time line is empty until a draft exists. */
+  line-height: 1.25;
+  min-height: 1.25em;
 }
 
 .quick-add-actions {
@@ -692,8 +695,10 @@ select {
 
 /* --------------------------------------------------------
    drag-drop zone (dragging an existing event chip)
-   Reuses .quick-add-bar for identical size/position/slide-in
-   behaviour; only the internal layout differs.
+   Reuses .quick-add-bar for the same position and slide-in. Its height is
+   copied from the quick-add bar at drag start (matchQuickBarHeight() in
+   app.js): this bar has no text field, so equal padding alone made it
+   shorter.
 -------------------------------------------------------- */
 
 .drag-drop-zone {
@@ -721,13 +726,52 @@ select {
   color: var(--color-text);
 }
 
-/* Reserved for a future "flip week while dragging" gesture. Deliberately
-   understated (no hover/armed state) since they don't do anything yet. */
-.drag-zone-prev-week,
-.drag-zone-next-week {
-  flex: 0 0 56px;
-  opacity: 0.4;
-  font-size: 1.1rem;
+/* Previous / next week: hovering with the dragged event pages the week view
+   right away and again every --drag-nav-repeat (set from app.js) */
+.drag-zone-nav {
+  position: relative;
+  flex: 0 0 64px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.drag-zone-prev-week { border-right: 1px solid var(--color-border); }
+.drag-zone-next-week { border-left:  1px solid var(--color-border); }
+
+.drag-zone-nav svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drag-zone-nav.armed {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+/* Countdown to the next page turn */
+.drag-zone-nav.armed::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--color-today);
+  transform-origin: left;
+  animation: drag-nav-repeat var(--drag-nav-repeat, 800ms) linear infinite;
+}
+
+@keyframes drag-nav-repeat {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-zone-nav.armed::after { animation: none; transform: none; }
 }
 
 /* ============================================================
@@ -983,6 +1027,14 @@ select:focus {
   --gutter-overhang: var(--space-sm);
   margin-left: calc(-1 * var(--gutter-overhang));
   padding-left: var(--gutter-overhang);
+
+  /* Same trick at the bottom: the week reaches through the container's
+     bottom padding to the status bar (or the open quick-add bar), and the
+     gap moves to the end of the scroll content (.week-scroll::after), so it
+     only shows once you've scrolled all the way down.
+     Must equal .calendar-container's bottom padding. */
+  --week-end-gap: var(--space-md);
+  margin-bottom: calc(-1 * var(--week-end-gap));
 }
 
 .calendar-grid.view-day {
@@ -1169,7 +1221,6 @@ select:focus {
   scrollbar-width: none; /*Firefox*/
   -ms-overflow-style: none; /*IE, Edge*/
   scrollbar-color: var(--color-border) transparent;
-  padding-bottom: var(--space-md);
 }
 
 .week-scroll::-webkit-scrollbar {
@@ -1177,8 +1228,20 @@ select:focus {
 }
 
 /* The actual content row: gutter + ${_weekDayNum} columns side by side */
+/* The gap the week view took from the container's padding, given back as
+   the last bit of scrollable content. (padding-bottom on .week-scroll would
+   do the same in current browsers; Firefox only counts it since v89. A
+   real box doesn't depend on that and keeps .week-scroll's padding free
+   for the gutter overhang.) */
+.week-scroll::after {
+  content: "";
+  display: block;
+  height: var(--week-end-gap, 0px);
+}
+
 .week-body {
   display: flex;
+  position: relative; /* holds a dragged chip while the weeks slide under it */
   /* Height = 24 hours × HOUR_H. Defined in CSS so the browser knows
      the scroll container's total scrollable height.
      --hour-h MUST match the HOUR_H constant in app.js. */
@@ -1470,6 +1533,13 @@ select:focus {
   opacity: 0.25;
 }
 
+/* Cancelling a drag whose original week is no longer on screen */
+.week-event.vanishing {
+  opacity: 0 !important;
+  transform: scale(0.94);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
 /* Cancelling a drag */
 .week-event.returning {
   transition: top 260ms cubic-bezier(.2,.8,.2,1),
@@ -1484,7 +1554,8 @@ select:focus {
 
 @media (prefers-reduced-motion: reduce) {
   .week-event.dim-transition,
-  .week-event.returning 
+  .week-event.returning,
+  .week-event.vanishing,
   .week-event.flip-transition {
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
