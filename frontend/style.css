@@ -256,6 +256,7 @@ select {
   flex-direction: column;
   overflow: hidden;
   padding: var(--space-md);
+  padding-bottom: 0;
   gap: var(--space-xs);
 }
 
@@ -1001,6 +1002,7 @@ select:focus {
   scrollbar-width: none; /*Firefox*/
   -ms-overflow-style: none; /*IE, Edge*/
   scrollbar-color: var(--color-border) transparent;
+  padding-bottom: var(--space-md);
 }
 
 .week-scroll::-webkit-scrollbar {
