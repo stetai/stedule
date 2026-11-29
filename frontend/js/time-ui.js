@@ -14,7 +14,8 @@
  * an inner ring for 13–00 in 24-hour locales and an AM/PM switch in 12-hour
  * ones. In the minute step the inside of the face is a second zone: a tap or
  * drag there snaps to the nearest quarter hour, while the ring around it
- * keeps single minutes.
+ * keeps single minutes. Times can also be typed on the keyboard, digit by
+ * digit like in a browser's time field, also straight into a closed field.
  *
  * upgradeDateInput() and upgradeTimeInput() turn an <input type="date"> or
  * <input type="time"> into a field button that opens the matching picker.
@@ -45,6 +46,7 @@ const RING_OUTER_R = 100;  // hours 12, 1–11 / minutes 00–55
 const RING_INNER_R = 64;   // hours 00, 13–23 (24-hour locales)
 const QUARTER_R    = 76;   // minute step: inside this radius picks quarter hours
 const KNOB_R       = 17;   // the selector circle at the end of the hand
+const TYPE_RESET_MS = 1200; // typed digits: a pause this long starts a new number
 
 /** Whether the locale writes times with AM / PM (decides the dial's rings). */
 const HOUR12 = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric' }).resolvedOptions().hour12 ?? false;
@@ -233,10 +235,15 @@ class Popover {
 
 // --- DayPicker ------------------------------------------------------------
 
-// Days level: an endless list of weeks, moved with a transform (no native
-// scrolling, so no scrollbar). Weeks are counted from a fixed week (`EPOCH`),
-// which makes a position in the list a plain number: `pos` is the index of
-// the week at the top of the viewport, fractional while it moves.
+// Days level. At rest it is a plain grid of the month's six weeks. While a
+// month change, swipe or wheel step moves it, the six rows are swapped for a
+// strip of weeks moved with a transform (no native scrolling, so no
+// scrollbar); when it settles, the plain grid of the new month takes over
+// again. So the calendar looks exactly like a static grid whenever it isn't
+// moving (no composited layer, no edge fade on its text).
+// Weeks are counted from a fixed week (`EPOCH`), which makes a position in
+// the strip a plain number: `pos` is the index of the week at the top of the
+// window, fractional while it moves.
 const DP_ROW_PX        = 34;                     // a week row (= .dp-day height in style.css)
 const DP_GAP_PX        = 2;                      // gap between rows (= .dp-weeks-track gap)
 const DP_PITCH         = DP_ROW_PX + DP_GAP_PX;
@@ -395,11 +402,13 @@ export class DayPicker extends Popover {
       if (!next) return;
       e.preventDefault();
       this.focus = startOfDay(next);
-      if (sameMonth(this.focus, this.view)) {
-        this.setRoving();
-        this.focusCell();
-      } else {
+      if (!sameMonth(this.focus, this.view)) {
         this.scrollToMonth(firstOfMonth(this.focus), true); // into the new month
+      } else if (this.moving) {
+        this.dayButton(this.focus)?.focus({ preventScroll: true }); // the grid follows when it settles
+      } else {
+        this.updateRoving();
+        this.focusCell();
       }
       return;
     }
@@ -487,9 +496,9 @@ export class DayPicker extends Popover {
     this.nextEl.title = nextLabel;
   }
 
-  // -- days level: the list of weeks ---------------------------------
+  // -- days level ----------------------------------------------------
 
-  /** Weekday names, then a six-week window onto the list, at this.view. */
+  /** Weekday names and the six weeks of this.view. */
   renderDays() {
     const grid = el('div', 'dp-days', { role: 'grid' });
 
@@ -502,36 +511,44 @@ export class DayPicker extends Popover {
     }
 
     this.weeksEl = el('div', 'dp-weeks');
-    this.trackEl = el('div', 'dp-weeks-track');
-    this.weeksEl.appendChild(this.trackEl);
     this.weeksEl.addEventListener('pointerdown',   (e) => this.onDragStart(e));
     this.weeksEl.addEventListener('pointermove',   (e) => this.onDragMove(e));
     this.weeksEl.addEventListener('pointerup',     (e) => this.onDragEnd(e));
     this.weeksEl.addEventListener('pointercancel', (e) => this.onDragEnd(e));
     // Only the transform moves the weeks. An overflow: hidden box can still be
-    // scrolled by script (focus, find in page …), which would put the list
+    // scrolled by script (focus, find in page …), which would put the strip
     // out of line with this.pos: undo that at once.
     this.weeksEl.addEventListener('scroll', () => { this.weeksEl.scrollTop = 0; });
     grid.append(head, this.weeksEl);
 
-    this.pos = monthPos(this.view);
-    this.activeMonth = null;
-    this.buildWeeks(this.pos - DP_BUILT_BEFORE);
-    this.applyPos();
-    this.setRoving();
+    this.moving = false;
+    this.showMonth();
     return grid;
   }
 
-  /** (Re)builds the weeks from week index `start` on. */
-  buildWeeks(start) {
-    this.builtFrom = start;
+  /** At rest: the six weeks of this.view as a plain grid. */
+  showMonth() {
+    const start = startOfWeek(this.view);
+    // keep the roving focus on a day that's on screen
+    if (this.focus < start || this.focus >= addDays(start, 42)) this.focus = new Date(this.view);
+
     const rows = [];
-    for (let i = start; i < start + DP_BUILT_BEFORE + DP_BUILT_AFTER; i++) rows.push(this.weekRow(rowStart(i)));
-    this.trackEl.replaceChildren(...rows);
-    this.activeMonth = null; // new rows: their dimming is set by syncMonth()
+    for (let w = 0; w < DP_ROWS; w++) rows.push(this.weekRow(addDays(start, 7 * w), this.view));
+    this.weeksEl.replaceChildren(...rows);
+    this.weeksEl.classList.remove('is-moving');
+    this.trackEl  = null;
+    this.moving   = false;
+    this.restMonth = this.view;
+    this.setHead(this.view.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' }),
+      sameMonth(this.view, new Date()), 'Previous month', 'Next month', true);
   }
 
-  weekRow(monday) {
+  /**
+   * One week. `month` (at rest): days outside it are dimmed and the focused
+   * day takes the tab stop. Without it (the moving strip) the dimming
+   * follows the month passing by (syncMonth).
+   */
+  weekRow(monday, month = null) {
     const row = el('div', 'dp-row', { role: 'row' });
     if (this.select === 'week' && this.shown && isSameDay(startOfWeek(this.shown), monday)) {
       row.classList.add('is-shown');
@@ -549,6 +566,8 @@ export class DayPicker extends Popover {
       b.setAttribute('role', 'gridcell');
       b.dataset.date  = toDateInputValue(day);
       b.dataset.month = `${day.getFullYear()}-${day.getMonth()}`;
+      if (month && isSameDay(day, this.focus)) b.tabIndex = 0;
+      if (month && !sameMonth(day, month)) b.classList.add('out');
       if (isToday(day)) b.classList.add('today');
       if (this.select === 'day' && this.shown && isSameDay(day, this.shown)) b.classList.add('is-shown');
       row.appendChild(b);
@@ -556,20 +575,61 @@ export class DayPicker extends Popover {
     return row;
   }
 
-  /** Moves the list to this.pos, keeping enough weeks built around it. */
+  dayButton(date) {
+    return this.weeksEl.querySelector(`.dp-day[data-date="${toDateInputValue(date)}"]`);
+  }
+
+  /** At rest: moves the tab stop to this.focus. */
+  updateRoving() {
+    const key = toDateInputValue(this.focus);
+    for (const b of this.weeksEl.querySelectorAll('button')) {
+      b.tabIndex = b.classList.contains('dp-day') && b.dataset.date === key ? 0 : -1;
+    }
+  }
+
+  /** Swaps the resting grid for the strip, at the same spot on screen. */
+  startMoving() {
+    if (this.moving) return;
+    const hadFocus = this.weeksEl.contains(document.activeElement);
+    this.moving  = true;
+    this.trackEl = el('div', 'dp-weeks-track');
+    this.weeksEl.replaceChildren(this.trackEl);
+    this.weeksEl.classList.add('is-moving');
+    this.pos = monthPos(this.restMonth);
+    this.buildWeeks(this.pos - DP_BUILT_BEFORE);
+    this.applyPos();
+    if (hadFocus) this.dayButton(this.focus)?.focus({ preventScroll: true });
+  }
+
+  /** Settled: the plain grid of this.view again. */
+  stopMoving() {
+    const hadFocus = this.weeksEl.contains(document.activeElement);
+    this.showMonth();
+    if (hadFocus) this.focusCell();
+  }
+
+  /** (Re)builds the strip from week index `start` on. */
+  buildWeeks(start) {
+    this.builtFrom = start;
+    const rows = [];
+    for (let i = start; i < start + DP_BUILT_BEFORE + DP_BUILT_AFTER; i++) rows.push(this.weekRow(rowStart(i)));
+    this.trackEl.replaceChildren(...rows);
+    this.activeMonth = null; // new rows: their dimming is set by syncMonth()
+  }
+
+  /** Moves the strip to this.pos, keeping enough weeks built around it. */
   applyPos() {
     const top = this.pos - this.builtFrom, bottom = this.builtFrom + DP_BUILT_BEFORE + DP_BUILT_AFTER - (this.pos + DP_ROWS);
     if (top < DP_EDGE_WEEKS || bottom < DP_EDGE_WEEKS) {
       const hadFocus = this.trackEl.contains(document.activeElement);
       this.buildWeeks(Math.round(this.pos) - DP_BUILT_BEFORE);
-      this.setRoving();
-      if (hadFocus) this.focusCell();
+      if (hadFocus) this.dayButton(this.focus)?.focus({ preventScroll: true });
     }
     this.trackEl.style.transform = `translateY(${-(this.pos - this.builtFrom) * DP_PITCH}px)`;
     this.syncMonth();
   }
 
-  /** Title and dimming follow the month in view (live while scrolling). */
+  /** While moving: title and dimming follow the month passing by. */
   syncMonth() {
     const m = monthAt(this.pos);
     if (this.activeMonth && sameMonth(m, this.activeMonth)) return;
@@ -580,21 +640,12 @@ export class DayPicker extends Popover {
       sameMonth(m, new Date()), 'Previous month', 'Next month', true);
   }
 
-  /** Roving tabindex: the focused day, or the 1st of the month in view. */
-  setRoving() {
-    let key = toDateInputValue(this.focus);
-    if (!this.trackEl.querySelector(`.dp-day[data-date="${key}"]`) || !sameMonth(this.focus, this.view)) {
-      if (!sameMonth(this.focus, this.view)) this.focus = new Date(this.view);
-      key = toDateInputValue(this.focus);
-    }
-    for (const b of this.trackEl.querySelectorAll('button')) b.tabIndex = b.dataset.date === key && b.classList.contains('dp-day') ? 0 : -1;
-  }
-
-  /** Scrolls the list to `month` (from wherever it is, also mid-scroll). */
+  /** Scrolls to `month` (from wherever it is, also mid-scroll), then rests there. */
   scrollToMonth(month, focusAfter = false) {
     this.view = firstOfMonth(month);
+    this.startMoving();
     this.tweenTo(monthPos(this.view), () => {
-      this.setRoving();
+      this.stopMoving();
       if (focusAfter) this.focusCell();
     });
   }
@@ -639,10 +690,11 @@ export class DayPicker extends Popover {
     if (!d.moving) {
       if (Math.abs(dy) < DP_DRAG_PX) return;
       d.moving = true;
+      this.stopTween();
+      this.startMoving();
       d.y0 = e.clientY; d.pos0 = this.pos;       // no jump by the threshold
       this.weeksEl.setPointerCapture(e.pointerId);
       this.weeksEl.classList.add('is-dragging');
-      this.stopTween();
     }
     this.pos = d.pos0 - (e.clientY - d.y0) / DP_PITCH; // the weeks follow the finger
     this.applyPos();
@@ -745,6 +797,14 @@ function polar(angle, r) {
  * single minutes and the tinted inside of the face picks the nearest quarter
  * hour. Nothing is stored until OK (or Enter in the minute step); Cancel,
  * Escape and a tap outside leave the field as it was.
+ *
+ * Keyboard entry (typeKey): digits fill the hour, and as soon as the hour
+ * can't take another digit the dial moves on to the minutes ("9", "14";
+ * in 12-hour locales "1" waits for 10–12). Then digits fill the minutes.
+ * ':' or '.' moves on to the minutes, Backspace undoes the digits typed in
+ * the current step (or goes back to the hour), A / P set AM / PM, and Enter
+ * stores the time. A digit that can't continue the hour ("2" then "7")
+ * starts the minutes instead.
  */
 export class TimeDial extends Popover {
   /**
@@ -824,6 +884,11 @@ export class TimeDial extends Popover {
     this.dialEl.addEventListener('pointerup', (e) => this.onDialUp(e));
     this.dialEl.addEventListener('pointercancel', () => this.endDrag());
     this.dialEl.addEventListener('keydown', (e) => this.onDialKey(e));
+    // Typing works wherever the focus is in the dial (face, readout, buttons)
+    this.el.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (this.typeKey(e.key)) e.preventDefault();
+    });
   }
 
   /**
@@ -835,6 +900,7 @@ export class TimeDial extends Popover {
    */
   open({ anchor, value, durationFrom = null }) {
     this.value = value;
+    this.typing = null;
     this.durationFrom = durationFrom;
     this.handAngle = null;          // no hand animation on opening
     this.step = 'hours';
@@ -868,6 +934,7 @@ export class TimeDial extends Popover {
   setStep(step) {
     if (step !== this.step) {
       this.step = step;
+      this.typing = null;
       this.renderFace();
       this.update();
     }
@@ -906,6 +973,11 @@ export class TimeDial extends Popover {
 
     this.hourEl.textContent = HOUR12 ? String(h % 12 || 12) : String(h).padStart(2, '0');
     this.minEl.textContent  = String(m).padStart(2, '0');
+    // digits typed so far show as typed, with a caret line under them
+    const typed = this.typing?.buf ? this.typing : null;
+    if (typed) (typed.step === 'hours' ? this.hourEl : this.minEl).textContent = typed.buf;
+    this.hourEl.classList.toggle('is-typing', typed?.step === 'hours');
+    this.minEl.classList.toggle('is-typing', typed?.step === 'minutes');
     this.hourEl.classList.toggle('is-active', this.step === 'hours');
     this.minEl.classList.toggle('is-active', this.step === 'minutes');
     this.hourEl.setAttribute('aria-pressed', String(this.step === 'hours'));
@@ -967,6 +1039,7 @@ export class TimeDial extends Popover {
   onDialDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
+    this.typing = null;
     this.dialEl.setPointerCapture(e.pointerId);
     this.dragging = true;
     this.dialEl.focus({ preventScroll: true });
@@ -1032,6 +1105,7 @@ export class TimeDial extends Popover {
 
     if (step || page) {
       e.preventDefault();
+      this.typing = null;
       if (this.step === 'hours') this.setTime(h + (step ?? page * 3), m);
       else if (step)             this.setTime(h, m + step);
       else {
@@ -1042,6 +1116,84 @@ export class TimeDial extends Popover {
       e.preventDefault();
       this.step === 'hours' ? this.setStep('minutes') : this.confirm();
     }
+  }
+
+  // -- keyboard entry ----------------------------------------------
+
+  /**
+   * Handles one key of keyboard entry; returns whether it was used.
+   * See the TimeDial class comment for the rules.
+   */
+  typeKey(key) {
+    const now = performance.now();
+    if (this.typing && (now - this.typing.at > TYPE_RESET_MS || this.typing.step !== this.step)) {
+      this.typing = null; // a pause, or the step changed: the next digit starts afresh
+    }
+
+    if (/^\d$/.test(key)) {
+      this.typeDigit(+key);
+      return true;
+    }
+    if (key === ':' || key === '.') {
+      this.typing = null;
+      if (this.step === 'hours') this.setStep('minutes');
+      else this.update();
+      return true;
+    }
+    if (key === 'Backspace') {
+      if (this.typing) {
+        this.value  = this.typing.before; // undo what was typed in this step
+        this.typing = null;
+        this.update();
+      } else if (this.step === 'minutes') {
+        this.setStep('hours');
+      }
+      return true;
+    }
+    if (HOUR12) {
+      const k = key.toLowerCase();
+      if (k === 'a' || k === DAY_PERIODS[0][0].toLowerCase()) { this.setPm(false); return true; }
+      if (k === 'p' || k === DAY_PERIODS[1][0].toLowerCase()) { this.setPm(true);  return true; }
+    }
+    return false;
+  }
+
+  typeDigit(d) {
+    const t = this.typing ?? (this.typing = { step: this.step, buf: '', before: this.value });
+    t.at = performance.now();
+    const buf = t.buf + d;
+    const n   = +buf;
+
+    if (this.step === 'hours') {
+      const max = HOUR12 ? 12 : 23;
+      const setHour = (v) => this.setTime(HOUR12 ? (v % 12) + (this.pm ? 12 : 0) : v, this.minute);
+      if (buf.length === 1) {
+        t.buf = buf;
+        if (!(HOUR12 && d === 0)) setHour(d); else this.update(); // 12-hour "0" waits for 1–9
+        if (d * 10 > max) this.setStep('minutes');               // no second digit possible
+        return;
+      }
+      if (n <= max && !(HOUR12 && n === 0)) {
+        setHour(n);
+        this.setStep('minutes');
+        return;
+      }
+      // "27", "13" (12-hour): the first digit was the hour, this one starts the minutes
+      this.setStep('minutes');
+      this.typeDigit(d);
+      return;
+    }
+
+    // minutes
+    if (buf.length === 1) {
+      t.buf = buf;
+      this.setTime(this.hour, d);
+      if (d >= 6) this.typing = null; // "7" can only mean :07
+      this.update();
+      return;
+    }
+    this.typing = null;               // two digits: complete (the first was 0–5)
+    this.setTime(this.hour, n);
   }
 }
 
@@ -1147,10 +1299,19 @@ export function upgradeTimeInput(input, { label = 'Time', placeholder = 'Choose 
   };
 
   const dial = new TimeDial({ label, onPick: (min) => f.commit(minutesToHHMM(min)) });
+  const openDial = () => dial.open({ anchor: f.button, value: current() ?? 9 * 60, durationFrom });
   f.button.addEventListener('click', () => {
-    if (dial.isOpen) { dial.close(true); return; }
-    dial.open({ anchor: f.button, value: current() ?? 9 * 60, durationFrom });
+    if (dial.isOpen) dial.close(true);
+    else openDial();
   });
+  // Typing a digit on the field opens the dial and enters the time right away
+  f.button.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !/^\d$/.test(e.key) || f.button.disabled) return;
+    e.preventDefault();
+    if (!dial.isOpen) openDial();
+    dial.typeKey(e.key);
+  });
+  f.button.title = 'Type a time or pick it on the dial';
 
   f.refresh();
   return { field: f.field, button: f.button, dial };
