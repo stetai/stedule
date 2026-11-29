@@ -1328,6 +1328,7 @@ select:focus {
   width: 300%;
   height: 100%;
   transform: translateX(calc(-100% / 3)); /* centers the middle (current) week */
+  will-change: transform;
 }
 
 .week-track.dragging {
