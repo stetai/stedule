@@ -129,6 +129,7 @@ const LONG_PRESS_PX       = 10;   // touch: movement that cancels a pending long
 const DIM_SPEED_PX_PER_MS = 1.3;  // ripple speed for the dim/un-dim wave
 const DIM_TRANSITION_MS   = 220;  // must match .week-event.dim-transition in style.css
 const DRAG_NAV_REPEAT_MS  = 800;  // holding a dragged event over a week arrow pages again this often
+const DRAG_HINT_EDGE_PX   = 6;    // this close to the days' left/right edge counts as leaving the grid
 const AUTOSCROLL_ZONE_PX       = 72;   // band at the pane's top/bottom edge where a drag scrolls
 const AUTOSCROLL_MAX_PX_PER_MS = 0.8;  // speed at the very edge (and beyond it)
 let dimNewWeekChips = false;           // weeks built now start dimmed (an event is being dragged)
@@ -2807,6 +2808,7 @@ function updateChipDrag() {
 
   if (!chipDrag.lifted) setCancelPreview(overCancel); // mid-slide the chip waits for landDraggedChip()
   if (!chipDrag.pendingEnd) updateDragNav(zone?.dataset.dir ? Number(zone.dataset.dir) : 0);
+  updateDragNavHint(zone ? 0 : sideOutsideGrid(x));
 
   if (chipDrag.lifted || chipDrag.previewing || chipDrag.gliding) return;
 
@@ -3031,6 +3033,21 @@ function originalColumn(drag, visibleOnly = false) {
   return scope?.querySelector(`.week-day-col[data-date="${drag.origDate}"]`) ?? null;
 }
 
+/**
+ * Screen rect of the dragged event's original slot, measured with an
+ * invisible stand-in that has the chip's original geometry (its left/width
+ * are calc() expressions relative to the column).
+ */
+function originalRect(drag) {
+  const probe = document.createElement('div');
+  probe.style.cssText = `position:absolute; visibility:hidden; pointer-events:none;
+    top:${drag.origTop}; left:${drag.origLeft}; width:${drag.origWidth}; height:${drag.origHeight};`;
+  drag.origCol.appendChild(probe);
+  const r = probe.getBoundingClientRect();
+  probe.remove();
+  return r;
+}
+
 function cancelPreviewTarget() {
   const d = chipDrag;
   d.followTop = d.chip.style.top; // where to glide back to
@@ -3087,6 +3104,29 @@ function glideChip(col, style) {
 // view at once and again every DRAG_NAV_REPEAT_MS. During each slide the chip
 // is lifted out of the sliding days into .week-body (which doesn't slide), so
 // it stays under the finger, and lands in the same weekday of the new week.
+
+/**
+ * -1 / +1 when x is past the left / right edge of the days (or within
+ * DRAG_HINT_EDGE_PX of it, so a finger at the very edge of a phone counts),
+ * else 0.
+ */
+function sideOutsideGrid(x) {
+  const r = weekStrips?.body.parentElement.getBoundingClientRect(); // the strip
+  if (!r) return 0;
+  if (x < r.left  + DRAG_HINT_EDGE_PX) return -1;
+  if (x > r.right - DRAG_HINT_EDGE_PX) return 1;
+  return 0;
+}
+
+/**
+ * Dragging an event out of the grid to a side looks for paging at the
+ * screen edge; the arrow on that side of the bar nudges outward and a label
+ * says to hold the event there. side: -1, +1 or 0 (none).
+ */
+function updateDragNavHint(side) {
+  elDragDropZone.querySelectorAll('.drag-zone-nav').forEach(z =>
+    z.classList.toggle('hint', Number(z.dataset.dir) === side));
+}
 
 /** Starts, keeps or stops paging; dir is -1, +1 or 0 (not over an arrow). */
 function updateDragNav(dir) {
@@ -3168,6 +3208,7 @@ function matchDragBarSize() {
 }
 
 function closeDragBar() {
+  updateDragNavHint(0);
   elDragDropZone.classList.remove('open');
   elDragCancelZone.classList.remove('armed');
   fitWeekScrollToBottomBar(); // the pane gets its natural height back
@@ -3256,8 +3297,11 @@ function finishCancelledDrag(drag, e) {
   const visibleOrig = originalColumn(drag, true);
   if (visibleOrig) {
     drag.origCol = visibleOrig; // may be a rebuilt copy of the original column
+    // Ripple from where the event is going back to, not from where it was
+    // let go (measured before the glide, which is still under way).
+    const home = originalRect(drag);
     returnChipToOrigin(drag);
-    const waitMs = undimAfterDrag(e.clientX, e.clientY, chip);
+    const waitMs = undimAfterDrag(home.left + home.width / 2, home.top + home.height / 2, chip);
     setTimeout(cleanupDimClasses, waitMs);
     return;
   }

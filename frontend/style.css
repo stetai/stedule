@@ -746,6 +746,52 @@ select {
   stroke-linejoin: round;
 }
 
+/* Hint: the dragged event left the grid to this side (looking for edge
+   paging). The arrow nudges outward and a label points to it. */
+.drag-zone-nav { position: relative; }
+
+.drag-zone-nav::before {
+  content: attr(data-hint);
+  position: absolute;
+  bottom: calc(100% + var(--space-sm));
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.drag-zone-prev-week::before { left: 0; }    /* stays on screen at the edges */
+.drag-zone-next-week::before { right: 0; }
+
+.drag-zone-nav.hint::before {
+  opacity: 1;
+  transform: none;
+}
+
+.drag-zone-nav.hint {
+  border-color: var(--color-text-muted);
+  color: var(--color-text);
+}
+
+.drag-zone-prev-week.hint svg { animation: drag-hint-nudge-prev 0.9s ease-in-out infinite; }
+.drag-zone-next-week.hint svg { animation: drag-hint-nudge-next 0.9s ease-in-out infinite; }
+
+@keyframes drag-hint-nudge-prev { 50% { transform: translateX(-4px); } }
+@keyframes drag-hint-nudge-next { 50% { transform: translateX(4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-zone-nav.hint svg { animation: none; }
+  .drag-zone-nav::before { transition: none; }
+}
+
 .drag-zone-nav.armed,
 .drag-zone-nav.armed:hover {
   background: var(--color-surface-2);
@@ -1223,6 +1269,13 @@ select:focus {
 .week-body {
   display: flex;
   position: relative; /* holds a dragged chip while the weeks slide under it */
+  /* Ends the day at midnight for anything placed directly in here (the
+     dragged chip while the weeks slide), like each week slot does for its
+     own chips: a long event near midnight isn't drawn past the end of the
+     day and can't make the day scrollable beyond it. Vertical only: the
+     hour labels overhang to the left on purpose. */
+  overflow-x: visible;
+  overflow-y: clip;
   /* Height = 24 hours × HOUR_H. Defined in CSS so the browser knows
      the scroll container's total scrollable height.
      --hour-h MUST match the HOUR_H constant in app.js. */
