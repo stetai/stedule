@@ -146,6 +146,8 @@ select {
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0; /* Prevents header from shrinking when content grows */
+  position: relative; /* the jump-to-date picker drops down from here … */
+  z-index: 50;        /* … over the calendar, under the modals (100+) */
 }
 
 .hdr-logo {
@@ -161,8 +163,6 @@ select {
   grid-area: period;
   min-width: 0;
   display: flex;
-  align-items: baseline;
-  gap: 0.4em;
   font-size: clamp(1.05rem, 0.85rem + 0.6vw, 1.3rem);
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -171,6 +171,59 @@ select {
   white-space: nowrap;
   color: var(--color-text);
 }
+
+/* The title is a button that opens the jump-to-date picker. It looks like
+   plain text until hovered; the padding is pulled back with a negative
+   margin so the text stays where it was. */
+.period-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: calc(-1 * var(--space-sm));
+  padding: 2px var(--space-sm);
+  border: 0;
+  border-radius: var(--control-r);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.period-btn:hover,
+.period-btn[aria-expanded="true"] { background: var(--color-surface-2); }
+
+.period-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.period-btn:disabled { cursor: default; background: transparent; }   /* review view: nothing to page */
+.period-btn:disabled .period-chevron { display: none; }
+
+.period-text {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+}
+
+.period-chevron {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+
+.period-btn[aria-expanded="true"] .period-chevron { transform: rotate(180deg); }
 
 .period-main {
   overflow: hidden;
@@ -325,6 +378,109 @@ select {
 
 .hdr-icon-btn:active { opacity: 0.8; }
 
+/* -- Jump to date ------------------------------------------------ */
+
+.date-jump {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: var(--dj-left, var(--space-md));    /* under the title (set from app.js) */
+  width: 304px;
+  padding: var(--space-sm) var(--space-sm) var(--space-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s, transform 0.15s, visibility 0s 0.15s;
+}
+
+.date-jump.open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.dj-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xs);
+}
+
+.dj-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* Rows share one template: week number + seven days */
+.dj-grid { display: grid; gap: 2px; }
+
+.dj-row {
+  display: grid;
+  grid-template-columns: 28px repeat(7, 1fr);
+  border-radius: var(--radius-sm);
+}
+
+.dj-weekdays > span {
+  padding: var(--space-xs) 0;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+.dj-day,
+.dj-wk {
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-family: var(--font-numeric);
+  cursor: pointer;
+}
+
+.dj-day {
+  font-size: 0.82rem;
+  color: var(--color-text);
+}
+
+.dj-wk {
+  font-size: 0.68rem;
+  color: var(--color-text-muted);
+}
+
+.dj-day.out   { color: var(--color-text-muted); opacity: 0.55; }
+.dj-day.today { color: var(--color-today); font-weight: 600; }
+
+.dj-day:focus-visible,
+.dj-wk:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+/* Week view: a pick means a week, so whole rows react. The week on screen
+   is outlined (like the active arrows of the drag bar), so it stays
+   distinguishable from the row under the pointer. */
+.dj-grid[data-mode="week"] .dj-row:not(.dj-weekdays):hover { background: var(--color-surface-2); }
+.dj-grid[data-mode="week"] .dj-row.is-shown { box-shadow: inset 0 0 0 1px var(--color-text-muted); }
+.dj-row.is-shown .dj-wk { color: var(--color-text); }
+
+/* Month and day view: single days react */
+.dj-grid:not([data-mode="week"]) .dj-day:hover { background: var(--color-surface-2); }
+.dj-day.is-shown { box-shadow: inset 0 0 0 1px var(--color-text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .date-jump,
+  .date-jump.open { transition: none; }
+  .period-chevron { transition: none; }
+}
+
 /* -- Touch screens: larger targets ------------------------------ */
 
 @media (pointer: coarse) {
@@ -343,6 +499,13 @@ select {
   }
 
   .seg-views { flex: 1; }   /* fills the rest of the second row */
+
+  /* The picker spans the header, with the screen margin on both sides */
+  .date-jump {
+    left: var(--space-sm);
+    right: var(--space-sm);
+    width: auto;
+  }
 }
 
 /* Very narrow phones: tighter segments so "Review" still fits.

@@ -169,6 +169,9 @@ const $ = id => document.getElementById(id); // tiny shorthand
 
 const elGrid       = $('calendar-grid');
 const elPeriod     = $('current-period');
+const elPeriodBtn  = $('period-btn');   // the title; opens the jump-to-date picker
+const elDateJump   = $('date-jump');
+const elDjGrid     = $('dj-grid');
 const elStatus     = $('status-bar');
 const elOverlay    = $('modal-overlay');
 const elModal      = $('event-modal');
@@ -241,6 +244,19 @@ async function init() {
   $('btn-prev').addEventListener('click', () => navigate(-1));
   $('btn-next').addEventListener('click', () => navigate(+1));
   $('btn-today').addEventListener('click', goToToday);
+
+  // Jump to date (the period title)
+  elPeriodBtn.addEventListener('click', () => {
+    elDateJump.classList.contains('open') ? closeDateJump(true) : openDateJump();
+  });
+  $('dj-prev').addEventListener('click', () => shiftDateJumpMonth(-1));
+  $('dj-next').addEventListener('click', () => shiftDateJumpMonth(+1));
+  elDjGrid.addEventListener('click', (e) => {
+    const cell = e.target.closest('.dj-day, .dj-wk');
+    if (cell) jumpToDate(new Date(`${cell.dataset.date}T00:00:00`));
+  });
+  elDjGrid.addEventListener('keydown', onDateJumpKey);
+  window.addEventListener('resize', () => { if (elDateJump.classList.contains('open')) positionDateJump(); });
 
   $('view-switcher').addEventListener('click', (e) => {
     const btn = e.target.closest('.btn-view');
@@ -367,6 +383,12 @@ async function init() {
 
   // Keyboard: Escape closes the modal.
   document.addEventListener('keydown', (e) => {
+    // The jump-to-date picker has its own keys (arrows move the focused day)
+    if (elDateJump.classList.contains('open')) {
+      if (e.key === 'Escape') closeDateJump(true);
+      return;
+    }
+
     if (e.key === 'Escape') {
       closeModal();
       if (elReviewOverlay.classList.contains('open')) closeReviewModal();
@@ -648,6 +670,7 @@ function goToToday() {
 
 function switchView(view) {
   currentView = view;
+  closeDateJump();
 
   // Update the active button styles
   const viewBtns = [...document.querySelectorAll('.btn-view')];
@@ -4596,10 +4619,163 @@ function updatePeriodLabel() {
     parts.push(subEl);
   }
   elPeriod.replaceChildren(...parts);
-  elPeriod.title = full;
   elPeriod.setAttribute('aria-label', full);
 
+  // The title opens the jump-to-date picker, except in review (no paging)
+  const canJump = currentView !== 'review';
+  elPeriodBtn.disabled = !canJump;
+  elPeriodBtn.title = canJump ? `${full} · Jump to a date` : full;
+
   updateTodayButton();
+}
+
+// --- Jump to date -------------------------------------------
+//
+// The period title opens a month calendar. In week view a row is a week
+// (with its week number, like the bubble) and picking any day of it jumps
+// there with the usual one-week slide, however far away it is. In month
+// and day view a pick goes to that month or day.
+
+let djMonth = null;  // first day of the month the picker shows
+let djFocus = null;  // the day with the keyboard focus (roving tabindex)
+
+function openDateJump() {
+  if (currentView === 'review') return;
+  djFocus = startOfDay(currentDate);
+  djMonth = new Date(djFocus.getFullYear(), djFocus.getMonth(), 1);
+  renderDateJump();
+  positionDateJump();
+  elDateJump.classList.add('open');
+  elPeriodBtn.setAttribute('aria-expanded', 'true');
+  focusDateJumpDay();
+  document.addEventListener('pointerdown', onDateJumpOutside, true);
+}
+
+function closeDateJump(returnFocus = false) {
+  if (!elDateJump.classList.contains('open')) return;
+  elDateJump.classList.remove('open');
+  elPeriodBtn.setAttribute('aria-expanded', 'false');
+  document.removeEventListener('pointerdown', onDateJumpOutside, true);
+  if (returnFocus) elPeriodBtn.focus({ preventScroll: true });
+}
+
+function onDateJumpOutside(e) {
+  if (elDateJump.contains(e.target) || elPeriodBtn.contains(e.target)) return;
+  closeDateJump();
+
+  // A tap on the calendar that dismisses the picker shouldn't also start a
+  // quick-add or open an event; header controls still act right away.
+  if (e.target.closest('.calendar-container')) {
+    const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 500);
+  }
+}
+
+/** Lines the picker up with the title (on narrow screens CSS spans it full width). */
+function positionDateJump() {
+  const header = elPeriodBtn.closest('.app-header').getBoundingClientRect();
+  elDateJump.style.setProperty('--dj-left', `${elPeriodBtn.getBoundingClientRect().left - header.left}px`);
+}
+
+function shiftDateJumpMonth(delta) {
+  djMonth = new Date(djMonth.getFullYear(), djMonth.getMonth() + delta, 1);
+  renderDateJump();
+}
+
+function renderDateJump() {
+  $('dj-title').textContent = djMonth.toLocaleDateString('default', { month: 'long', year: 'numeric' });
+
+  const mode = currentView === 'week' ? 'week' : currentView === 'day' ? 'day' : 'month';
+  elDjGrid.dataset.mode = mode;
+
+  const start     = startOfWeek(djMonth);  // Monday on or before the 1st
+  const shownWeek = startOfWeek(currentDate).getTime();
+
+  // keep the roving focus on a day that's on screen
+  if (djFocus < start || djFocus >= addDays(start, 42)) djFocus = new Date(djMonth);
+
+  const head = document.createElement('div');
+  head.className = 'dj-row dj-weekdays';
+  head.setAttribute('role', 'row');
+  head.appendChild(document.createElement('span')); // above the week numbers
+  for (let d = 0; d < 7; d++) {
+    const name = document.createElement('span');
+    name.textContent = addDays(start, d).toLocaleDateString('default', { weekday: 'narrow' });
+    head.appendChild(name);
+  }
+  const rows = [head];
+
+  for (let w = 0; w < 6; w++) {  // always six rows, so the picker never changes height
+    const monday = addDays(start, 7 * w);
+    const row = document.createElement('div');
+    row.className = 'dj-row';
+    row.setAttribute('role', 'row');
+    if (mode === 'week' && monday.getTime() === shownWeek) row.classList.add('is-shown');
+
+    const wk = document.createElement('button');
+    wk.type = 'button';
+    wk.className = 'dj-wk';
+    wk.tabIndex = -1;
+    wk.dataset.date = toDateInputValue(monday);
+    wk.textContent = getWeekNumber(monday);
+    wk.setAttribute('aria-label', `Week ${wk.textContent}`);
+    row.appendChild(wk);
+
+    for (let d = 0; d < 7; d++) {
+      const day = addDays(monday, d);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dj-day';
+      btn.setAttribute('role', 'gridcell');
+      btn.dataset.date = toDateInputValue(day);
+      btn.textContent = day.getDate();
+      btn.tabIndex = isSameDay(day, djFocus) ? 0 : -1;
+      btn.setAttribute('aria-label', day.toLocaleDateString('default', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+      if (day.getMonth() !== djMonth.getMonth()) btn.classList.add('out');
+      if (isToday(day)) btn.classList.add('today');
+      if (mode === 'day' && isSameDay(day, currentDate)) btn.classList.add('is-shown');
+      row.appendChild(btn);
+    }
+    rows.push(row);
+  }
+  elDjGrid.replaceChildren(...rows);
+}
+
+function focusDateJumpDay() {
+  elDjGrid.querySelector(`.dj-day[data-date="${toDateInputValue(djFocus)}"]`)?.focus({ preventScroll: true });
+}
+
+/** Arrows: day / week, Page Up/Down: month, Home/End: week start/end, Esc: close. */
+function onDateJumpKey(e) {
+  if (!e.target.classList.contains('dj-day')) return;
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+  let next = null;
+  if (step) next = addDays(djFocus, step);
+  else if (e.key === 'PageUp' || e.key === 'PageDown') {
+    next = new Date(djFocus);
+    next.setMonth(next.getMonth() + (e.key === 'PageDown' ? 1 : -1));
+  } else if (e.key === 'Home') next = startOfWeek(djFocus);
+  else if (e.key === 'End')  next = addDays(startOfWeek(djFocus), 6);
+  if (!next) return; // Enter / Space click the button natively
+
+  e.preventDefault();
+  djFocus = startOfDay(next);
+  if (djFocus.getMonth() !== djMonth.getMonth() || djFocus.getFullYear() !== djMonth.getFullYear()) {
+    djMonth = new Date(djFocus.getFullYear(), djFocus.getMonth(), 1);
+  }
+  renderDateJump();
+  focusDateJumpDay();
+}
+
+function jumpToDate(date) {
+  closeDateJump(true);
+  if (currentView === 'week') {
+    if (slideToWeekOf(date)) return;  // one slide, however far
+  }
+  if (weekScrollEl) _savedScrollTop = weekScrollEl.scrollTop;
+  currentDate = new Date(date);
+  renderCalendar();
 }
 
 /** Marks "Today" (coral dot) while today is not inside the shown period. */
