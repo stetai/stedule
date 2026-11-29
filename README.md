@@ -10,6 +10,8 @@ For example, you could use the OSS [Syncthing](https://syncthing.net/).
 
 ## Changelog
 
+- 261129, **v0.8.6-alpha**: Introduced go-to-date functionality; introduced custom date and time selectors; Improved drag mode
+- 261128, **v0.8.5-alpha**: Improved UI animations and layout majorly
 - 261122, **v0.8.4-alpha**: Introduced toggling criteria in day review
 - 261119, **v0.8.3-alpha**: Removed day view; Improved month view (only shows important and all-day events now)
 - 261118, **v0.8.2-alpha**: Removed blue highlighting on every interaction
