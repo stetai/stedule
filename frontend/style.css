@@ -2519,7 +2519,2580 @@ input[type="range"].review-range:focus-visible::-webkit-slider-thumb {
 
 .tui-field-btn:focus-visible,
 .tui-field-btn[aria-expanded="true"] {
+ /*
+  ============================================================
+  CSS CUSTOM PROPERTIES (variables) 
+  ============================================================
+*/
+
+:root {
+  /* //Bright Colours *
+  --color-bg:          #f7f5f2;
+  --color-surface:     #ffffff;
+  --color-border:      #e4e0db;
+  --color-text:        #1a1916;
+  --color-text-muted:  #8a8580;
+  --color-accent:      #4f72ff;
+  --color-accent-soft: #eef1ff;
+  --color-today:       #f5a623;
+  --color-today-bg:    #fff8ed;
+  --color-danger:      #e53935;
+  --color-surface-2:   #efebe6;*/
+
+  --color-bg:          #1a1614;   /* warm charcoal background */
+  --color-surface:     #241f1c;   /* cards, header, modal surfaces */
+  --color-surface-2:   #322b27;   /* raised controls: active segment, hover */
+  --color-border:      #3a322d;   /* subtle warm borders */
+  --color-text:        #f2ece8;   /* slightly warm white */
+  --color-text-muted:  #a79b94;   /* desaturated warm grey */
+  --color-accent:      #b81a1a;   /* primary action red */
+  --color-accent-hover:#df3939;
+  --color-accent-soft: linear-gradient(
+                         180deg,
+                         rgba(217,74,58,0.18),
+                         rgba(217,74,58,0.08)
+                       );
+  --color-today:       #ff6565;   /* warm coral highlight */
+  --color-today-bg:    linear-gradient(
+                         180deg,
+                         rgba(255, 101, 101, 0.18),
+                         rgba(255, 101, 101, 0.06)
+                       );
+  --color-today-bg2:   linear-gradient(
+                         180deg,
+                         rgba(255, 101, 101, 0.00),
+                         rgba(255, 101, 101, 0.06)
+                       );
+  --color-danger:      #ff2323;   /* clearer red for destructive actions */
+  --color-today-soft:  rgba(255, 101, 101, 0.16); /* flat tint of --color-today (date picker) */
+
+  /* Spacing */
+  --space-xs:  4px;
+  --space-sm:  8px;
+  --space-md:  16px;
+  --space-lg:  24px;
+  --space-xl:  40px;
+
+  /* Typography */
+  --font-ui:      'Bricolage Grotesque', system-ui, sans-serif;
+  --font-numeric: 'DM Mono', monospace;
+
+  /* Geometry */
+  --radius-sm:  4px;
+  --radius-md:  8px;
+  --radius-lg:  12px;
+  --status-h:   28px;
+
+  /* Controls (header) */
+  --control-h:  32px;   /* every header control shares this height */
+  --control-r:  var(--radius-md);
+
+  /* Shadows light mode*
+  --shadow-sm: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+  --shadow-md: 0 4px 12px rgba(0,0,0,.10), 0 2px 4px rgba(0,0,0,.06);
+  --shadow-lg: 0 12px 40px rgba(0,0,0,.14), 0 4px 8px rgba(0,0,0,.06);*/
+
+  /* Shadows dark mode */
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.6);
+  --shadow-md: 0 6px 16px rgba(0,0,0,.55);
+  --shadow-lg: 0 18px 48px rgba(0,0,0,.65);
+}
+
+/* ============================================================
+   CSS RESET: Reset zeroes browser's defaults out
+============================================================ */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  height: 100%;
+  /* Prevents page from being taller than the viewport.
+     The calendar should fill the screen, not scroll the page. */
+  overflow: hidden;
+  position: fixed;
+  width: 100%;
+}
+
+#app{
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+body {
+  font-family: var(--font-ui);
+  background: var(--color-bg);
+  color: var(--color-text);
+  display: flex;
+  flex-direction: column;
+  height: 100dvh; /* vh = viewport height. 100vh means "full screen height" */
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  user-select:none;
+}
+
+input,
+textarea,
+select {
+  user-select: text;
+}
+
+/* ============================================================
+   HEADER
+   One row on wide screens:
+     [logo] [period title ............] [‹ Today ›] [Month|Week|Review] [open][settings]
+   Two rows below 720px:
+     [logo] [period title ............] [open][settings]
+     [‹ Today ›] [Month | Week | Review ......................]
+   All controls share one height, one radius and one "well + raised
+   segment" language, so they read as one toolbar.
+============================================================ */
+
+.app-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "logo period controls actions";
+  align-items: center;
+  column-gap: var(--space-md);
+  row-gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  padding-left:  max(var(--space-md), env(safe-area-inset-left));
+  padding-right: max(var(--space-md), env(safe-area-inset-right));
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0; /* Prevents header from shrinking when content grows */
+  position: relative; /* the jump-to-date picker drops down from here … */
+  z-index: 50;        /* … over the calendar, under the modals (100+) */
+}
+
+.hdr-logo {
+  grid-area: logo;
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+/* -- Period title ----------------------------------------------- */
+
+.period-label {
+  grid-area: period;
+  min-width: 0;
+  display: flex;
+  font-size: clamp(1.05rem, 0.85rem + 0.6vw, 1.3rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-optical-sizing: auto;  /* Bricolage's display cut at larger sizes */
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--color-text);
+}
+
+/* The title is a button that opens the jump-to-date picker. It looks like
+   plain text until hovered; the padding is pulled back with a negative
+   margin so the text stays where it was. */
+.period-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: calc(-1 * var(--space-sm));
+  padding: 2px var(--space-sm);
+  border: 0;
+  border-radius: var(--control-r);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.period-btn:hover,
+.period-btn[aria-expanded="true"] { background: var(--color-surface-2); }
+
+.period-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.period-btn:disabled { cursor: default; background: transparent; }   /* review view: nothing to page */
+.period-btn:disabled .period-chevron { display: none; }
+
+.period-text {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+}
+
+.period-chevron {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+
+.period-btn[aria-expanded="true"] .period-chevron { transform: rotate(180deg); }
+
+.period-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Year / count: same line, quieter */
+.period-sub {
+  flex-shrink: 0;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+/* -- Control groups --------------------------------------------- */
+
+.hdr-controls {
+  grid-area: controls;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hdr-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* -- Segmented control: an inset well holding segment buttons --- */
+
+.seg {
+  --seg-pad: 2px;
+  position: relative;
+  display: flex;
+  height: var(--control-h);
+  padding: var(--seg-pad);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--control-r);
+}
+
+.seg-btn {
+  position: relative;  /* above the thumb */
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: calc(var(--control-r) - var(--seg-pad) - 1px); /* concentric with the well */
+  background: transparent;
+  color: var(--color-text-muted);
+  font: 500 0.8125rem/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s, background 0.15s;
+}
+
+.seg-btn:hover { color: var(--color-text); }
+.seg-btn:active { opacity: 0.8; }
+
+.seg-btn:focus-visible,
+.hdr-icon-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.seg-icon { padding: 0 var(--space-sm); }
+
+.seg-btn svg,
+.hdr-icon-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Paging buttons only light up on hover; the well already groups them */
+.hdr-nav .seg-btn:hover { background: var(--color-surface-2); }
+
+/* "Today" carries a coral dot (the app's today colour) while today is
+   not on screen, so it doubles as a "you've wandered off" hint. */
+.hdr-today::before {
+  content: "";
+  position: absolute;            /* sits in the padding: no layout shift */
+  left: 6px;
+  top: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-today);
+  transform: scale(0);
+  transition: transform 0.2s;
+}
+
+.hdr-today.is-away { color: var(--color-text); }
+.hdr-today.is-away::before { transform: scale(1); }
+
+/* View switcher: equal-width segments and one thumb that slides to the
+   active one (--seg-index is set by switchView()). */
+.seg-views {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.seg-views::before {
+  content: "";
+  position: absolute;
+  top: var(--seg-pad);
+  bottom: var(--seg-pad);
+  left: var(--seg-pad);
+  width: calc((100% - 2 * var(--seg-pad)) / var(--seg-count, 3));
+  transform: translateX(calc(var(--seg-index, 0) * 100%));
+  border-radius: calc(var(--control-r) - var(--seg-pad) - 1px);
+  background: var(--color-surface-2);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.22s cubic-bezier(.2, .8, .2, 1);
+}
+
+.seg-views .btn-view.active {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* -- Icon buttons (open, settings) ------------------------------ */
+
+.hdr-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--control-r);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.hdr-icon-btn:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.hdr-icon-btn:active { opacity: 0.8; }
+
+/* -- Touch screens: larger targets ------------------------------ */
+
+@media (pointer: coarse) {
+  :root { --control-h: 36px; }
+}
+
+/* -- Narrow: two rows ------------------------------------------- */
+
+@media (max-width: 719px) {
+  .app-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "logo     period   actions"
+      "controls controls controls";
+    column-gap: var(--space-sm);
+  }
+
+  .seg-views { flex: 1; }   /* fills the rest of the second row */
+
+}
+
+/* Very narrow phones: tighter segments so "Review" still fits.
+   "Today" keeps its padding: the coral dot lives in it. */
+@media (max-width: 359px) {
+  .seg-btn:not(.hdr-today) { padding: 0 var(--space-sm); }
+  .seg-icon { padding: 0 6px; }
+  .hdr-today { padding: 0 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seg-views::before,
+  .hdr-today::before { transition: none; }
+}
+
+/* ============================================================
+   BUTTONS
+============================================================ */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 6px var(--space-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  background: transparent;
+  color: var(--color-text);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+  user-select: none; /* prevents text highlight on rapid clicks */
+}
+
+.btn:hover  { background: var(--color-border); }
+.btn:active { opacity: 0.8; }
+
+.btn-primary {
+  background: var(--color-accent);
+  color: #fff;
   border-color: var(--color-accent);
+}
+.btn-primary:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
+
+.btn-ghost {
+  background: transparent;
+  border-color: var(--color-border);
+}
+
+.btn-icon {
+  padding: 6px 10px;
+  font-size: 1.1rem;
+  line-height: 1;
+  border-color: var(--color-border);
+}
+
+/* radio button */
+.radio-label {
+  vertical-align: middle;
+  font-size: 1rem;
+  font-weight: normal;
+  font-style: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--color-text);
+}
+
+/* ============================================================
+   CALENDAR LAYOUT
+============================================================ */
+
+.calendar-container {
+  flex: 1;             /* grow to fill all space below the header */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--space-md);
+  gap: var(--space-xs);
+}
+
+/* ============================================================
+   WEEKDAY HEADERS
+============================================================ */
+
+.weekday-headers {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr); 
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.weekday-label {
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+  padding: var(--space-xs) 0;
+}
+
+/* ============================================================
+   MONTH GRID
+============================================================ */
+
+.calendar-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 1fr; /* all rows equal height, filling available space */
+  gap: 2px;
+  overflow: hidden;
+  /*outline: 3px solid red;*/
+}
+
+/* ============================================================
+   DAY CELLS
+============================================================ */
+
+.day-cell {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-xs) var(--space-sm);
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: background 0.1s;
+  min-height: 60px; /* required for grid children to not overflow their row */
+}
+
+.day-cell:hover {
+  background: var(--color-accent-soft);
+}
+
+.day-cell.empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+
+.day-cell.today {
+  border-color: var(--color-today);
+  background: var(--color-today-bg);
+}
+
+.day-number {
+  font-family: var(--font-numeric);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.day-cell.today .day-number {
+  color: var(--color-today);
+  font-weight: 700;
+}
+
+/* ============================================================
+   EVENT CHIPS
+============================================================ */
+
+.event-chip {
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 2px var(--space-xs);
+  border-radius: 3px;
+  color: white;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis; /* shows "..." if title is too long */
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.1s;
+}
+
+.event-chip:hover { 
+  z-index: 10;
+  border-left: 2px solid rgba(1,1,1,0.3);
+  transition: border-left 0.15s;
+}
+
+/* ============================================================
+   MODAL
+============================================================ */
+
+.settings-overlay,
+.modal-overlay {
+  position: fixed;    /* fixed = relative to viewport, not the document */
+  inset: 0;           /* shorthand for top:0, right:0, bottom:0, left:0 */
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;       /* z-index stacks elements; 100 puts this above everything */
+  opacity: 0;
+  pointer-events: none; /* while hidden, clicks pass through to content below */
+  transition: opacity 0.15s;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.settings-overlay.open,
+.modal-overlay.open {
+  opacity: 1;
+  pointer-events: all;
+}
+
+#modal-overlay {
+  align-items: flex-start;
+  padding-top: calc(env(safe-area-inset-top) + 15px);
+  padding-bottom: 15px;
+}
+
+.modal {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  width: min(480px, 90vw); /* min() = never wider than 90% of viewport */
+  max-height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transform: translateY(8px);
+  transition: transform 0.15s;
+}
+
+.modal-overlay.open .modal {
+  transform: translateY(0);
+}
+
+.modal-overlay.keyboard-open .modal {
+  height: 100%;
+  max-height: 100%;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-md) var(--space-lg);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.modal-header,
+.modal-footer {
+  flex-shrink: 0;
+}
+
+.modal-header h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.modal-close {
+  border-color: transparent;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  gap: var(--space-md);
+  overscroll-behavior: contain;
+}
+
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-md) var(--space-lg);
+  border-top: 1px solid var(--color-border);
+}
+
+.modal-footer-right {
+  display: flex;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+
+.settings-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --------------------------------------------------------
+   quick add
+-------------------------------------------------------- */
+
+.quick-add-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 120;
+
+  transform: translateY(100%);
+  transition: transform 0.15s;
+}
+
+.quick-add-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quick-add-bar.open {
+  transform: translateY(0);
+}
+
+#quick-add-title {
+  flex: 1;
+  font-size: 1.1rem;
+  min-width: 0;
+}
+
+.quick-add-time {
+  font-size: 0.95rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  /* Same height whether empty or filled: the drag-drop zone takes the
+     bar's measured height, and the time line is empty until a draft exists. */
+  line-height: 1.25;
+  min-height: 1.25em;
+}
+
+.quick-add-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* --------------------------------------------------------
+   drag-drop bar (dragging an existing event chip)
+   Reuses .quick-add-bar for position, padding and slide-in. Its buttons are
+   as tall as the quick-add bar's row of controls (--drag-ctrl-h, set by
+   matchDragBarSize() in app.js), so the bar matches the quick-add bar
+   without its time line. The buttons are .btn .btn-ghost like the quick-add
+   bar's; the gaps between them are plain bar.
+-------------------------------------------------------- */
+
+.drag-drop-zone {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.drag-zone {
+  height: var(--drag-ctrl-h, 36px);
+  justify-content: center;
+  color: var(--color-text-muted);
+  cursor: grabbing;            /* the pointer still holds the event */
+}
+
+.drag-zone:hover { background: transparent; } /* .btn hover: only the armed state counts here */
+
+.drag-zone-cancel {
+  flex: 0 1 11rem;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.drag-zone-cancel.armed {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-text);
+}
+
+/* Previous / next week: holding the dragged event here pages the week view
+   right away and again every DRAG_NAV_REPEAT_MS (app.js) */
+.drag-zone-nav {
+  flex: 0 0 64px;
+  padding: 0;
+}
+
+.drag-zone-nav svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Hint: the dragged event left the grid to this side (looking for edge
+   paging). The arrow nudges outward and a label points to it. */
+.drag-zone-nav { position: relative; }
+
+.drag-zone-nav::before {
+  content: attr(data-hint);
+  position: absolute;
+  bottom: calc(100% + var(--space-sm));
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.drag-zone-prev-week::before { left: 0; }    /* stays on screen at the edges */
+.drag-zone-next-week::before { right: 0; }
+
+.drag-zone-nav.hint::before {
+  opacity: 1;
+  transform: none;
+}
+
+.drag-zone-nav.hint {
+  border-color: var(--color-text-muted);
+  color: var(--color-text);
+}
+
+.drag-zone-prev-week.hint svg { animation: drag-hint-nudge-prev 0.9s ease-in-out infinite; }
+.drag-zone-next-week.hint svg { animation: drag-hint-nudge-next 0.9s ease-in-out infinite; }
+
+@keyframes drag-hint-nudge-prev { 50% { transform: translateX(-4px); } }
+@keyframes drag-hint-nudge-next { 50% { transform: translateX(4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-zone-nav.hint svg { animation: none; }
+  .drag-zone-nav::before { transition: none; }
+}
+
+.drag-zone-nav.armed,
+.drag-zone-nav.armed:hover {
+  background: var(--color-surface-2);
+  border-color: var(--color-text-muted);
+  color: var(--color-text);
+}
+
+/* ============================================================
+   FORM FIELDS
+============================================================ */
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.field-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.field-row .field-group {
+  flex: 1;
+}
+
+/* Inline fields */
+.field-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.field-inline input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+/* Greyed out if all-day is checked */
+.time-field.is-disabled {
+  opacity: 0.45;
+}
+
+.time-field input:disabled {
+  cursor: not-allowed;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+}
+
+label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+}
+
+input[type="text"],
+input[type="date"],
+input[type="time"],
+input[type="number"],
+.tui-field-btn,
+textarea {
+  width: 100%;
+  padding: var(--space-sm) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  background: var(--color-bg);
+  color: var(--color-text);
+  transition: border-color 0.15s, box-shadow 0.15s;
+  outline: none;
+}
+
+input:focus,
+textarea:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(79, 114, 255, 0.15);
+  /* The ring-on-focus pattern is important for accessibility:
+     it shows keyboard users which element is active */
+}
+
+textarea {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 100px;
+  resize: none;
+}
+
+input[type="color"] {
+  width: 48px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  background: var(--color-bg);
+}
+
+select {
+  width: 100%;
+  padding: var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  background: var(--color-bg);
+  color: var(--color-text);
+  transition: border-color 0.15s, box-shadow 0.15s;
+  outline: none;
+  cursor: pointer;
+}
+
+select:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(79, 114, 255, 0.15);
+}
+
+/* Recurrence UI elements hidden by default */
+#repeat-interval-group,
+#repeat-end-group,
+#repeat-weekdays,
+#repeat-count,
+#repeat-until {
+  display: none;
+}
+
+.repeat-end-extra {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.weekday-picker {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.weekday-picker label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.75rem;
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+
+.weekday-picker input {
+  accent-color: var(--color-accent);
+}
+
+/* ============================================================
+   scope dialog
+============================================================ */
+
+#scope-overlay {
+  z-index: 110;
+}
+ 
+.scope-dialog {
+  width: min(360px, 90vw);
+}
+ 
+.scope-description {
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+ 
+.scope-dialog-footer {
+  gap: var(--space-sm); /* Override the default space-between to cluster buttons on the right */
+  flex-wrap: wrap;
+  display:flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ============================================================
+   ERROR / CONFIRM DIALOGS
+============================================================ */
+
+#error-overlay,
+#confirm-overlay {
+  z-index: 120; /* above scope-overlay (110) and modal-overlay (100) */
+}
+
+#confirm-message {
+  white-space: pre-line;
+}
+
+/* ============================================================
+   STATUS BAR
+============================================================ */
+
+.status-bar {
+  min-height: var(--status-h);
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  /*flex-wrap: wrap;*/
+  overflow: wrap;
+  text-overflow: ellipsis;
+  align-items: center;
+  padding: 0 var(--space-lg);
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+  transition: color 0.3s;
+}
+
+.status-bar.saving { color: var(--color-accent); }
+.status-bar.saved  { color: #2e7d32; }
+.status-bar.warning { color: var(--color-danger); }   /* saved, but the backup failed */
+.status-bar.error  { 
+  color: var(--color-text); 
+  background-color: var(--color-danger)
+}
+
+/* ============================================================
+   NO-FILE EMPTY STATE
+============================================================ */
+
+.empty-state {
+  grid-column: 1 / -1; /* span all 7 columns */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  padding: var(--space-xl);
+}
+
+.empty-state-icon {
+  font-size: 3rem;
+  line-height: 1;
+}
+/* #################################################################### */
+/* -- Week view ------------------------------------------------------- */
+/* #################################################################### */
+
+.calendar-grid.view-week{
+  /* Override the grid layout declared on .calendar-grid */
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: unset;
+  grid-auto-rows: unset;
+
+  /* Two-digit hour labels overhang the gutter to the left. The grid and
+     .week-scroll both clip overflow, so both reach this far into the
+     container's padding and pad it back: nothing moves, the clip edge does.
+     Must stay <= .calendar-container's padding. */
+  --gutter-overhang: var(--space-sm);
+  margin-left: calc(-1 * var(--gutter-overhang));
+  padding-left: var(--gutter-overhang);
+
+  /* Same trick at the bottom: the week reaches through the container's
+     bottom padding to the status bar (or the open quick-add bar), and the
+     gap moves to the end of the scroll content (.week-scroll::after), so it
+     only shows once you've scrolled all the way down.
+     Must equal .calendar-container's bottom padding. */
+  --week-end-gap: var(--space-md);
+  margin-bottom: calc(-1 * var(--week-end-gap));
+}
+
+.calendar-grid.view-day {
+  /* Override the grid layout declared on .calendar-grid */
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: unset;
+  grid-auto-rows: unset;
+}
+
+/* Frame — fills the flex column. Holds the stationary gutter column and
+   the sliding strips; see the layout sketch above buildWeekPane() in app.js. */
+.week-view {
+  --week-gutter-w: 20px;  /* one width for every gutter cell, so all strips are equally wide */
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0; /* required: without this, flex children ignore overflow */
+  position: relative;
+  touch-action: pan-y;   /* vertical scroll stays native; horizontal is ours */
+}
+
+/* A row's sliding part: clips the three weeks of its track to one week */
+.week-strip {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+
+/* -- Date header row ------------------------------------------------- */
+
+/* Week-number blob. Its number track slides with the weeks and is clipped
+   by the blob, so the old number leaves on one side as the new one enters. */
+.bubble{
+  position: relative;
+  overflow: hidden;
+  padding: 4px 0;   /* no side padding: each number gets the full blob width */
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+}
+
+.week-num {
+  text-align: center;
+  padding-left: 0.08em; /* balances the trailing letter-spacing of .wdh-name */
+}
+
+.week-header-row {
+  display: flex;
+  flex-shrink: 0;
+}
+
+/* Stationary gutter cell at the start of the header and all-day rows,
+   as wide as the time gutter so the strips line up with the hours */
+.week-gutter-spacer { 
+  width: var(--week-gutter-w);
+  flex-shrink: 0;
+  cursor: default;
+}
+
+/* One week of date headers (a slot in the header track) */
+.week-header-days {
+  display: flex;
+}
+
+.week-day-header {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-xs) 0;
+  gap: 1px;
+  /*border-left: 1px solid var(--color-border);
+  background: var(--color-surface);*/
+  cursor: default;
+}
+
+/* Abbreviated weekday name: "Mon" */
+.wdh-name {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+ 
+/* Date number: "15" */
+.wdh-num {
+  font-family: var(--font-numeric);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  line-height: 1;
+}
+
+.week-day-header.today .wdh-num {
+  color: var(--color-today);
+}
+
+.week-day-header.today .wdh-name {
+  color: var(--color-today);
+}
+
+.week-day-header.today {
+  background: var(--color-today-bg2);
+}
+
+/* -- All-day band ---------------------------------------------------- */
+
+.week-allday-row {
+  display: flex;
+  align-items: flex-start; /* the strip keeps its content height, so the row scrolls it */
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--color-border);
+  /* height is set inline from the lane count (allDayBandHeight() in app.js)
+     and may be held/animated during navigation; never use max-height here */
+  overflow-x: hidden;
+  overflow-y: auto;     /* more than ALLDAY_MAX_LANES lanes: scrolls */
+  scrollbar-width: none;       /*Firefox*/
+  -ms-overflow-style: none;    /*IE, Edge*/
+}
+
+.week-allday-row::-webkit-scrollbar {
+  display: none; /*Chromium*/
+}
+
+/* One week's lanes (a slot in the all-day track): one column per day,
+   one grid row per lane */
+.allday-days {
+  display: grid;
+  grid-template-columns: repeat(var(--allday-cols, 7), 1fr);
+  grid-auto-rows: var(--allday-lane-h, 16px);
+  row-gap: var(--allday-gap, 2px);
+  padding: var(--allday-pad, 2px) 0;
+}
+
+.allday-chip {
+  height: var(--allday-lane-h, 16px);
+  line-height: var(--allday-lane-h, 16px);
+  min-width: 0;
+  margin: 0 1px;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  font-size: 0.68rem;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: opacity 0.1s, filter 0.1s;
+  -webkit-touch-callout: none;
+}
+
+.allday-chip:hover {
+  opacity: 0.88;
+  filter: brightness(1.08);
+}
+
+/* Event started in an earlier week */
+.allday-chip.clip-start {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* Event continues into the next week */
+.allday-chip.clip-end {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.week-scroll {
+  flex: 1;          /* grows to fill remaining height below the header */
+  min-height:0;
+  /* room for the hour labels' overhang; see .calendar-grid.view-week */
+  margin-left: calc(-1 * var(--gutter-overhang, 0px));
+  padding-left: var(--gutter-overhang, 0px);
+  overflow-y: auto;
+  overflow-x: hidden;
+
+  scrollbar-width: none; /*Firefox*/
+  -ms-overflow-style: none; /*IE, Edge*/
+  scrollbar-color: var(--color-border) transparent;
+}
+
+.week-scroll::-webkit-scrollbar {
+  display: none; /*Chromium*/
+}
+
+/* The actual content row: gutter + ${_weekDayNum} columns side by side */
+/* The gap the week view took from the container's padding, given back as
+   the last bit of scrollable content. (padding-bottom on .week-scroll would
+   do the same in current browsers; Firefox only counts it since v89. A
+   real box doesn't depend on that and keeps .week-scroll's padding free
+   for the gutter overhang.) */
+.week-scroll::after {
+  content: "";
+  display: block;
+  /* + room for the touch-drag lift (startDragLift() in app.js) when the
+     view is already scrolled to the end of the day */
+  height: calc(var(--week-end-gap, 0px) + var(--drag-lift-pad, 0px));
+}
+
+.week-body {
+  display: flex;
+  position: relative; /* holds a dragged chip while the weeks slide under it */
+  /* Ends the day at midnight for anything placed directly in here (the
+     dragged chip while the weeks slide), like each week slot does for its
+     own chips: a long event near midnight isn't drawn past the end of the
+     day and can't make the day scrollable beyond it. Vertical only: the
+     hour labels overhang to the left on purpose. */
+  overflow-x: visible;
+  overflow-y: clip;
+  /* Height = 24 hours × HOUR_H. Defined in CSS so the browser knows
+     the scroll container's total scrollable height.
+     --hour-h MUST match the HOUR_H constant in app.js. */
+  --hour-h: 32px;
+  height: calc(24 * var(--hour-h));
+  min-height: calc(24 * var(--hour-h));
+}
+
+/* -- Swipeable week paging ------------------------------------------- */
+
+/* Every track (header, all-day, body, week number) holds the previous,
+   current and next week side by side and gets the same transform. */
+.week-track {
+  display: flex;
+  width: 300%;
+  height: 100%;
+  transform: translateX(calc(-100% / 3)); /* centers the middle (current) week */
+}
+
+.week-track.dragging {
+  transition: none;      /* instant, 1:1 finger tracking */
+}
+
+.week-track.settling {
+  transition: transform 280ms cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Exactly a third: a rounded 33.3333% leaves each slot a fraction of a pixel
+   short of the strip, which shows as a hairline between the halves of an
+   all-day chip at the week seam. */
+.week-track > * {
+  flex: 0 0 calc(100% / 3);
+  width: calc(100% / 3);
+  min-width: 0;
+}
+
+/* Isolate each week: work inside one week (building, chip FLIPs) never
+   re-lays out or re-paints its neighbours. The track's transform already
+   makes it the containing block for fixed descendants, so this changes
+   nothing else. */
+.week-track > .week-days,
+.week-track > .week-header-days,
+.week-track > .allday-days {
+  contain: layout paint;
+}
+
+.week-num-track {
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-track.settling {
+    transition-duration: 1ms !important;
+  }
+}
+
+/* -- Time gutter ------------------------------------------ */
+
+.week-time-gutter {
+  width: var(--week-gutter-w);
+  flex-shrink: 0;
+  border-right: 1px solid var(--color-border);
+  position: relative;
+}
+
+.week-hour-label {
+  height: var(--hour-h);
+  display: flex;
+  justify-content: flex-end;
+  padding-right: var(--space-sm);
+  padding-top: 3px;
+  font-family: var(--font-numeric);
+  font-size: 0.66rem;
+  color: var(--color-text-muted);
+  transform: translateY(-25%);
+  box-sizing: border-box;
+}
+
+/* -- day columns ------------------------------------------ */
+/* One week of day columns (a slot in the body track) */
+.week-days {
+  display: flex;
+}
+
+.week-day-col {
+  flex: 1;
+  position: relative; /* establishes the positioning context for events */
+  border-right: 1px solid var(--color-border);
+}
+ 
+.week-day-col.today {
+  background: var(--color-today-bg);
+}
+
+.week-hour-row {
+  height: var(--hour-h);
+  border-bottom: 1px solid var(--color-border);
+  position: relative; /* for the half-hour tick pseudo-child */
+  box-sizing: border-box;
+}
+ 
+/* Half-hour tick: a lighter line at the 50% mark of each hour row */
+.week-half-tick {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-50%);
+  /* Use a dashed/lighter border to visually distinguish from the full-hour line */
+  /*background: repeating-linear-gradient(
+    to right,
+    var(--color-border) 0,
+    var(--color-border) 4px,
+    transparent 4px,
+    transparent 8px
+  );*/
+  background: var(--color-border);
+  opacity: 0.3;
+  pointer-events: none; /* clicks pass through to the column */
+}
+
+/* -- now indicator ---------------------------------------- */
+
+.week-now-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--color-today);   
+  z-index: 3;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+/* Dot in the time gutter, aligned with the indicator line */
+.week-now-indicator-dot {
+  position: absolute;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-today);
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Fade when the current week slides in or out.
+   Same duration and curve as .week-track.settling. */
+.week-now-indicator.now-fading,
+.week-now-indicator-dot.now-fading {
+  transition: opacity 280ms cubic-bezier(.2, .8, .2, 1);
+}
+
+/* -- Week event chips ------------------------------------- */
+
+.week-event {
+  position: absolute;
+  /* left: leave a 1px gap from the column edges */
+  left: 1px;
+  /* top, bottom: 1px gap to neighbouring events*/
+  top: 1px;
+  bottom: 1px;
+  border-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-md);
+  padding: 1px 1px;
+  padding-top: 1px;
+  color: white;
+  cursor: pointer;
+  overflow: hidden;
+  min-height: 5px;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  transition: opacity 0.1s, filter 0.1s;
+  /* Subtle left border makes thin events identifiable */
+  border-top: 1px solid rgba(0,0,0,0.3);
+  border-left: 2px solid rgba(0,0,0,0.3);
+  border-bottom: 2px solid rgba(0,0,0,0.3);
+  /* Suppress iOS's long-press callout (Copy/Share popup) so a long-press
+     reads as "start dragging" instead of "show me a text menu". */
+  -webkit-touch-callout: none;
+}
+ 
+.week-event:hover {
+  opacity: 0.88;
+  filter: brightness(1.08);
+}
+ 
+.week-event-title {
+  font-size: 0.70rem;
+  font-weight: 550;
+  padding-top: 1px;
+  /*white-space: nowrap;
+  text-overflow: ellipsis;*/
+  overflow: hidden;/*hidden*/
+  line-height: 1.0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  word-break: break-word;
+}
+ 
+.week-event-time {
+  font-size: 0.65rem;
+  opacity: 0.85;
+  white-space: nowrap;
+  /* Hide the time label when the event chip is too short to fit it */
+  overflow: hidden;
+}
+
+.week-event-outline {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  border: 2px solid var(--color-accent);
+  border-bottom: 6px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  z-index: 2;
+  touch-action: none;
+}
+
+/* Flatten top corners when event started on a previous day */
+.week-event.continues-from-prev {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+/* Flatten bottom corners when event runs past midnight */
+.week-event.continues-to-next {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom: none !important; 
+}
+
+.week-event-resize {
+  position: absolute;
+  bottom: -3px;
+  left: 0;
+  right: 0;
+  height: 24px; /*big target to hit for the user's huge finger*/
+  transform: translateY(100%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+/* --------------------------------------------------------
+   dragging an existing event chip
+-------------------------------------------------------- */
+
+.week-event.dragging {
+  z-index: 100 !important;
+  opacity: 1 !important;
+  filter: none !important;
+  cursor: grabbing;
+  touch-action: none;
+}
+
+/* restore rounded corners while dragging */
+.week-event.dragging.continues-from-prev {
+  border-top-left-radius: var(--radius-sm);
+  border-top-right-radius: var(--radius-sm);
+}
+
+.week-event.dragging.continues-to-next {
+  border-bottom-left-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-md);
+  border-bottom: 2px solid rgba(0,0,0,0.3) !important;
+}
+
+/* preview the "let go to cancel" outcome. */
+.week-event.will-cancel {
+  filter: grayscale(0.7) brightness(0.85) !important;
+}
+
+/* dim */
+.week-event.dim-transition {
+  transition-property: opacity;
+  transition-duration: 220ms;
+  transition-timing-function: ease;
+}
+
+.week-event.dimmed {
+  /* Just noticeable: signals drag mode and lifts the dragged event out,
+     without washing out the rest of the week */
+  opacity: var(--drag-dim-opacity, 0.72);
+}
+
+/* Cancelling a drag */
+.week-event.returning {
+  transition: top 260ms cubic-bezier(.2,.8,.2,1),
+              left 260ms cubic-bezier(.2,.8,.2,1),
+              width 260ms cubic-bezier(.2,.8,.2,1),
+              height 260ms cubic-bezier(.2,.8,.2,1);
+}
+
+.week-event.flip-transition {
+  transition: transform 260ms cubic-bezier(.2,.8,.2,1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-event.dim-transition,
+  .week-event.returning,
+  .week-event.flip-transition {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* General styling */
+
+/* Make text unselectable */
+*.unselectable {
+   -moz-user-select: -moz-none;
+   -khtml-user-select: none;
+   -webkit-user-select: none;
+   /*for IE >=10:*/
+   -ms-user-select: none;
+   user-select: none;
+}
+/* ####################################################################
+   REVIEW VIEW
+   Rows are ISO weeks, columns are weekdays. Uniform square cells,
+   newest at the bottom, like a GitHub contribution grid turned so that
+   "down" means "more recent".
+#################################################################### */
+
+:root {
+  --review-gap:      4px;
+  --review-gutter:   34px;  /* week-number column */
+  --review-cell-max: 44px;  /* keeps cells sane on wide screens */
+}
+
+.calendar-grid.view-review {
+  /* Override the grid layout declared on .calendar-grid */
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: unset;
+  grid-auto-rows: unset;
+  min-height: 0;
+}
+
+.review-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+}
+
+/* -- column headers (sticky above the scroll area) ------------------- */
+
+.review-head {
+  display: grid;
+  grid-template-columns: var(--review-gutter) repeat(7, minmax(0, 1fr));
+  gap: var(--review-gap);
+  flex-shrink: 0;
+  padding-bottom: var(--space-xs);
+  width: calc(var(--review-gutter) + 7 * var(--review-cell-max) + 8 * var(--review-gap));
+  max-width: 100%;   /* narrow phones: cells shrink instead of Sunday being clipped */
+}
+
+.review-head-label {
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+/* -- scroll area ----------------------------------------------------- */
+
+.review-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  max-width: 100%;   /* caps the shrink-to-fit width, so the grid's max-width can bite */
+  /*justify-content: center;*/
+}
+
+.review-scroll::-webkit-scrollbar { display: none; }
+
+.review-grid {
+  display: grid;
+  grid-template-columns: var(--review-gutter) repeat(7, minmax(0, 1fr));
+  gap: var(--review-gap);
+  align-content: start;
+  width: calc(var(--review-gutter) + 7 * var(--review-cell-max) + 8 * var(--review-gap));
+  max-width: 100%;
+}
+
+/* -- week number gutter ---------------------------------------------- */
+
+.review-week-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 2px;
+  font-family: var(--font-numeric);
+  font-size: 0.66rem;
+  color: var(--color-text-muted);
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+/* First week of a month gets a hairline so months stay legible without
+   stealing a whole row. */
+.review-week-label.month-start,
+.review-cell.month-start {
+  border-top: 1px solid var(--color-border);
+  padding-top: 1px;
+}
+
+.review-week-label.month-start {
+  opacity: 1;
+  color: var(--color-text);
+}
+
+/* -- cells ------------------------------------------------------------ */
+
+.review-cell {
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  cursor: pointer;
+  /* background-color is staggered by --ripple-delay, which
+     rippleRepaintReview() sets per cell (220ms = REVIEW_RIPPLE_MS in app.js).
+     The hover properties keep their own, undelayed timing. */
+  transition:
+    transform 0.12s,
+    box-shadow 0.12s,
+    background-color 220ms ease var(--ripple-delay, 0ms);
+}
+
+.review-cell.filled {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.review-cell.today {
+  box-shadow: inset 0 0 0 2px var(--color-today);
+}
+
+.review-cell.future,
+.review-cell.spacer {
+  cursor: default;
+  box-shadow: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.review-cell:not(.future):not(.spacer):hover {
+  transform: scale(1.12);
+  box-shadow: inset 0 0 0 1px var(--color-text-muted), var(--shadow-sm);
+}
+
+.review-cell:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-cell {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* -- footer summary --------------------------------------------------- */
+
+.review-summary {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-border);
+  /* same width as the grid above it, so the columns line up visually */
+  width: calc(var(--review-gutter) + 7 * var(--review-cell-max) + 8 * var(--review-gap));
+  max-width: 100%;
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+}
+
+.review-summary-caption {
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+/* three axis columns + one narrow mode column */
+.review-avgs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: var(--space-sm);
+  align-items: end;
+}
+
+.review-avg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.review-avg-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.66rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.15s;
+}
+
+.review-avg-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.review-avg-value {
+  color: var(--color-text);
+  font-family: var(--font-numeric);
+  font-size: 0.85rem;
+  font-weight: 500;
+  transition: opacity 0.15s;
+}
+
+/* The axis dot in the summary reads its colour from --dot so the hidden
+   state can turn it into a hollow ring of the same colour. */
+.review-avg .review-axis-dot {
+  background: var(--dot);
+  box-shadow: inset 0 0 0 1.5px var(--dot);
+  transition: background 0.15s;
+}
+
+.review-avg.is-hidden .review-axis-dot { background: transparent; }
+.review-avg.is-hidden .review-avg-value,
+.review-avg.is-hidden .review-avg-label { opacity: 0.45; }
+
+/* In greyscale the axis colours are not on screen, so the dots go neutral
+   rather than suggest a hue the grid isn't showing. */
+.review-summary.is-grayscale .review-avg .review-axis-dot {
+  --dot: var(--color-text-muted);
+}
+
+/* -- toggle buttons --------------------------------------------------- */
+
+.review-toggle {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.review-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.review-toggle[aria-pressed="true"] {
+  color: var(--color-text);
+}
+
+/* The eye keeps full contrast whether its criterion is shown or hidden: only
+   the icon (eye / eye-off) changes, so it always reads as a live button while
+   the label and value next to it fade. */
+.review-eye {
+  color: var(--color-text);
+}
+
+.review-toggle[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.review-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Greyscale is a mode, not an axis: hairline separator, and the "on" state
+   uses the same accent treatment as the active view button. */
+.review-avg-mode {
+  align-items: center;
+  padding-left: var(--space-sm);
+  border-left: 1px solid var(--color-border);
+}
+
+.review-gray-toggle[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.review-empty {
+  padding: var(--space-lg) 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+/* ============================================================
+   REVIEW MODAL — sliders
+============================================================ */
+
+#review-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.review-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.review-slider-group label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* Small colour dot so the axis and its primary are linked visually. */
+.review-axis-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+input[type="range"].review-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  accent-color: var(--axis-color, var(--color-accent));
+}
+
+input[type="range"].review-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #000 0%, var(--axis-color, var(--color-accent)) 100%);
+  border: 1px solid var(--color-border);
+}
+
+input[type="range"].review-range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #000 0%, var(--axis-color, var(--color-accent)) 100%);
+  border: 1px solid var(--color-border);
+}
+
+/* --review-thumb must match REVIEW_THUMB_PX in app.js: the tick row is
+   inset by half a thumb so tick 0 sits under the thumb at value 0. */
+input[type="range"].review-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--review-thumb, 18px);
+  height: var(--review-thumb, 18px);
+  margin-top: calc((6px - var(--review-thumb, 18px)) / 2);
+  border-radius: 50%;
+  background: var(--color-text);
+  border: 2px solid var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+input[type="range"].review-range::-moz-range-thumb {
+  width: var(--review-thumb, 18px);
+  height: var(--review-thumb, 18px);
+  border-radius: 50%;
+  background: var(--color-text);
+  border: 2px solid var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+input[type="range"].review-range:focus-visible {
+  outline: none;
+}
+
+input[type="range"].review-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--color-accent-soft, rgba(184, 26, 26, 0.3));
+}
+
+/* -- tick marks ------------------------------------------------------- */
+
+.review-ticks {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  height: 9px;
+  margin: 0 calc(var(--review-thumb, 18px) / 2);
+}
+
+.review-tick {
+  width: 1px;
+  height: 4px;
+  background: var(--color-text-muted);
+  opacity: 0.45;
+  border-radius: 1px;
+}
+
+.review-tick.major {
+  width: 2px;
+  height: 8px;
+  opacity: 0.85;
+}
+
+/* -- colour preview --------------------------------------------------- */
+
+.review-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.review-preview-swatch {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  transition: background 0.12s;
+}
+
+.review-preview-hint {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  font-family: var(--font-numeric);
+}
+
+/* ============================================================
+   SETTINGS — hint text
+============================================================ */
+
+.settings-hint {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+}
+/* ####################################################################
+   REVIEW VIEW — wide screens
+   Browser windows (roughly square or landscape). The phone layout above
+   is the base; this only scales it up and spreads the footer out, so both
+   share one structure and one set of rules.
+   Trigger: wider than 3:4 *and* at least 600px, so a phone in portrait
+   never matches but a tablet or a desktop window does.
+#################################################################### */
+
+@media (min-aspect-ratio: 3/4) and (min-width: 600px) {
+
+  :root {
+    /* Cells grow with the smaller viewport side, so a square window fills
+       nicely and a very wide one doesn't produce giant tiles. */
+    --review-cell-max: clamp(44px, 6.2vmin, 68px);
+    --review-gap:      6px;
+    --review-gutter:   76px;   /* room for "Nov 47" on month-start rows */
+  }
+
+  .review-pane {
+    padding-top: var(--space-sm);
+  }
+
+  /* The week-number gutter sits on the left only, which pushed the seven day
+     columns off-centre relative to the footer. Mirror it as right padding so
+     the *days* are centred on the page. */
+  .review-head,
+  .review-grid {
+    width: calc(2 * var(--review-gutter) + 7 * var(--review-cell-max) + 8 * var(--review-gap));
+    padding-right: var(--review-gutter);
+  }
+
+  .review-head {
+    padding-bottom: var(--space-sm);
+  }
+
+  .review-head-label {
+    font-size: 0.72rem;
+  }
+
+  .review-week-label {
+    gap: 6px;
+    padding-right: var(--space-xs);
+    font-size: 0.72rem;
+  }
+
+  /* Month name in front of the week number, only where there is room for it.
+     data-month is set by renderReviewView() on month-start rows. */
+  .review-week-label.month-start::before {
+    content: attr(data-month);
+    font-family: var(--font-ui);
+    font-size: 0.66rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* -- footer: centred rule at 70% of the width ------------------------- */
+
+  .review-summary {
+    width: 70%;
+    max-width: none;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-top: var(--space-sm);
+    padding-top: var(--space-md);
+    font-size: 0.78rem;
+  }
+
+  .review-summary-caption {
+    font-size: 0.7rem;
+  }
+
+  /* The rule spans 70 %, the figures stay under the grid. Spread over the
+     full 70 % they drifted far apart on wide windows and stopped reading as
+     a caption to the grid. */
+  .review-avgs {
+    width: min(100%, calc(2 * var(--review-gutter) + 7 * var(--review-cell-max) + 8 * var(--review-gap)));
+    gap: var(--space-lg);
+    justify-items: center;
+  }
+
+  .review-avg {
+    align-items: center;
+    gap: var(--space-xs);
+  }
+
+  .review-avg-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+  }
+
+  .review-avg-value {
+    font-size: 1.1rem;
+  }
+
+  .review-avg-line {
+    gap: var(--space-sm);
+  }
+
+  .review-toggle {
+    width: 30px;
+    height: 30px;
+  }
+
+  .review-toggle svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .review-avg-mode {
+    align-self: stretch;
+    justify-content: flex-end;
+    padding-left: var(--space-lg);
+  }
+}
+/* ============================================================
+   TIME UI (time-ui.js)
+   The date and time pickers used everywhere: the header's
+   jump-to-date and the date / time fields of the event dialog.
+   Calendar (.day-picker, .dp-*), clock dial (.time-dial, .td-*) and the
+   field buttons that open them (.tui-field*).
+============================================================ */
+
+/* -- Popover: shared by the calendar and the clock dial ------------ */
+
+.tui-popover {
+  position: fixed;              /* placed by Popover.position() */
+  z-index: 130;                 /* above the dialogs (100–120) it can open from */
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s, transform 0.15s, visibility 0s 0.15s;
+}
+
+.tui-popover.above { transform: translateY(4px); }
+
+.tui-popover.open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+/* -- Calendar (DayPicker) ------------------------------------------ */
+
+.day-picker {
+  padding: var(--space-sm) var(--space-sm) var(--space-md);
+}
+
+.dp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xs);
+}
+
+/* The title steps out a level (days → months → years) */
+.dp-title {
+  padding: 4px var(--space-sm);
+  border: 0;
+  border-radius: var(--control-r);
+  background: transparent;
+  color: var(--color-text);
+  font: 600 0.95rem var(--font-ui);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.dp-title:hover:not(:disabled) { background: var(--color-surface-2); }
+.dp-title:disabled             { cursor: default; }
+.dp-title.is-current           { color: var(--color-today); }  /* today's month / year */
+
+.dp-title:focus-visible,
+.dp-day:focus-visible,
+.dp-wk:focus-visible,
+.dp-cell:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+/* -- days: week number + seven days per row ---------------------- */
+
+.dp-days { display: grid; gap: 2px; }
+
+/* The weeks: a window of six rows onto an endless list (DayPicker in
+   time-ui.js moves .dp-weeks-track; row height + gap there must match
+   DP_ROW_PX / DP_GAP_PX). No native scrolling, so no scrollbar. */
+.dp-weeks {
+  height: calc(6 * 34px + 5 * 2px);
+  overflow: hidden;
+  touch-action: none;           /* swipes move the weeks, not the page */
+  -webkit-user-select: none;
+  user-select: none;
+  /* rows slide in and out under a slight fade instead of a hard edge */
+  -webkit-mask-image: linear-gradient(transparent, #000 5px, #000 calc(100% - 5px), transparent);
+          mask-image: linear-gradient(transparent, #000 5px, #000 calc(100% - 5px), transparent);
+}
+
+.dp-weeks-track {
+  display: grid;
+  gap: 2px;
+  will-change: transform;
+}
+
+.dp-weeks.is-dragging { cursor: grabbing; }
+
+.dp-row {
+  --dp-wk-w: 28px;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--dp-wk-w) repeat(7, 1fr);
+}
+
+.dp-weekdays > span {
+  padding: var(--space-xs) 0;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+.dp-day,
+.dp-wk,
+.dp-cell {
+  position: relative;           /* above the row highlight */
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dp-day,
+.dp-wk {
+  height: 34px;
+  font-family: var(--font-numeric);
+}
+
+.dp-day   { font-size: 0.82rem; color: var(--color-text); transition: color 0.2s, opacity 0.2s; }
+.dp-wk    { font-size: 0.68rem; color: var(--color-text-muted); }
+.dp-day.out   { color: var(--color-text-muted); opacity: 0.55; }
+.dp-day.today { color: var(--color-today); font-weight: 600; }
+
+/* Week picks (header in week view): whole rows react. The highlight covers
+   the days only, not the week number. */
+.dp-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 var(--dp-wk-w);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+
+.day-picker[data-select="week"] .dp-row:not(.dp-weekdays):hover::before { background: var(--color-surface-2); }
+.day-picker[data-select="week"] .dp-row.is-shown::before               { background: var(--color-today-soft); }
+.dp-row.is-shown .dp-wk { color: var(--color-text); }
+
+/* Day picks: single days react; the chosen day is tinted */
+.day-picker:not([data-select="week"]) .dp-day:hover { background: var(--color-surface-2); }
+.dp-day.is-shown { background: var(--color-today-soft); }
+
+/* -- months / years: a 3 × 4 grid --------------------------------- */
+
+.dp-cells {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+/* A new year / block of years slides in from the direction of travel */
+.dp-slide-next { animation: dp-slide-next 0.24s cubic-bezier(.2, .8, .2, 1); }
+.dp-slide-prev { animation: dp-slide-prev 0.24s cubic-bezier(.2, .8, .2, 1); }
+
+@keyframes dp-slide-next { from { opacity: 0; transform: translateY(24px); } }
+@keyframes dp-slide-prev { from { opacity: 0; transform: translateY(-24px); } }
+
+.dp-cell {
+  height: 52px;                 /* 4 rows ≈ the height of the days level */
+  font: 500 0.85rem var(--font-ui);
+  color: var(--color-text);
+}
+
+.day-picker[data-level="years"] .dp-cell { font-family: var(--font-numeric); }
+
+.dp-cell:hover    { background: var(--color-surface-2); }
+.dp-cell.today    { color: var(--color-today); font-weight: 600; }   /* this month / this year */
+.dp-cell.is-shown { background: var(--color-today-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tui-popover,
+  .tui-popover.open { transition: none; }
+  .dp-slide-next, .dp-slide-prev { animation: none; }
+  .dp-day { transition: none; }
+}
+
+/* -- Clock dial (TimeDial) -------------------------------------------- */
+
+.time-dial {
+  padding: var(--space-md) var(--space-md) var(--space-sm);
+}
+
+/* Readout: the time being set; hour and minute switch the face's step */
+.td-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: var(--space-sm);
+}
+
+.td-readout {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.td-part {
+  min-width: 64px;
+  padding: 2px var(--space-sm);
+  border: 0;
+  border-radius: var(--control-r);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: 500 2.4rem/1.15 var(--font-numeric);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.td-part:hover     { color: var(--color-text); }
+.td-part.is-active { background: var(--color-surface-2); color: var(--color-text); }
+
+.td-colon {
+  font: 500 2.4rem/1 var(--font-numeric);
+  color: var(--color-text-muted);
+}
+
+/* AM / PM (12-hour locales only): a small stacked switch */
+.td-ampm {
+  display: flex;
+  flex-direction: column;
+  margin-left: var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.td-ampm[hidden] { display: none; }
+
+.td-ap {
+  padding: 3px var(--space-sm);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: 600 0.72rem var(--font-ui);
+  cursor: pointer;
+}
+
+.td-ap + .td-ap   { border-top: 1px solid var(--color-border); }
+.td-ap.is-active  { background: var(--color-surface-2); color: var(--color-text); }
+
+/* How long the event would be (end time on the start's day) */
+.td-note {
+  min-height: 1.2em;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.td-note.is-negative { color: var(--color-danger); }
+
+/* The face */
+.td-dial {
+  display: block;
+  width: 100%;
+  max-width: 272px;
+  margin: 0 auto;
+  touch-action: none;           /* dragging the hand doesn't scroll the dialog */
+  cursor: pointer;
+  outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.td-dial:focus-visible .td-face { stroke: var(--color-accent); stroke-width: 2; }
+
+.td-face { fill: var(--color-bg); stroke: var(--color-border); }
+
+/* Minute step: the inside of the face picks quarter hours */
+.td-quarter-zone { fill: var(--color-surface-2); opacity: 0.55; }
+
+.td-quarter-label {
+  fill: var(--color-text-muted);
+  font: 500 9px var(--font-numeric);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* Hand and knob, in the accent colour like the app's primary actions */
+.td-hand-group {
+  transform-box: view-box;
+  transform-origin: 128px 128px;
+  transition: transform 0.2s cubic-bezier(.2, .8, .2, 1);
+}
+
+.td-hand-group.td-instant { transition: none; }   /* dragging: 1:1 */
+
+.td-hand     { stroke: var(--color-accent); stroke-width: 2; }
+.td-knob     { fill: var(--color-accent); }
+.td-knob-dot { fill: #fff; }
+.td-center   { fill: var(--color-accent); }
+
+.td-num {
+  fill: var(--color-text);
+  font: 500 14px var(--font-numeric);
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+  transition: fill 0.15s;
+}
+
+.td-num.td-inner     { fill: var(--color-text-muted); font-size: 11.5px; }
+.td-num.is-selected  { fill: #fff; }
+
+/* Crossfade when switching between hours and minutes */
+.td-enter { animation: td-enter 0.18s ease-out; transform-box: view-box; transform-origin: 128px 128px; }
+
+@keyframes td-enter {
+  from { opacity: 0; transform: scale(0.94); }
+}
+
+.td-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .td-hand-group, .td-num, .td-part { transition: none; }
+  .td-enter { animation: none; }
+}
+
+/* -- Field buttons (upgradeDateInput / upgradeTimeInput) -------------- */
+
+.tui-field { width: 100%; }
+
+.tui-field-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tui-field-btn:focus-visible,
+.tui-field-btn[aria-expanded="true"] {
+  border-color: var(--color-accent);
+}
+
+.tui-field-btn.is-empty .tui-field-text { color: var(--color-text-muted); }
+
+/* All-day events: the time fields keep their value but can't be changed */
+.tui-field-btn:disabled {
+  cursor: not-allowed;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+}
+
+.tui-field-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+} border-color: var(--color-accent);
 }
 
 .tui-field-btn.is-empty .tui-field-text { color: var(--color-text-muted); }

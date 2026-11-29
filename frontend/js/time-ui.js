@@ -7,7 +7,9 @@
  * room), closed by Escape, an outside tap or tabbing away, and only ever one
  * open at a time. DayPicker is the calendar, with three levels (a month of
  * weeks with week numbers, a year of months, twelve years); its title steps
- * out a level and a pick steps back in. TimeDial is the clock face known from
+ * out a level and a pick steps back in. Its days are one endless list of
+ * weeks: a month change scrolls it (animated), a swipe drags it and settles
+ * on the nearest month, and the wheel steps a month per notch. TimeDial is the clock face known from
  * Android: the hand is dragged or tapped to an hour, then to a minute, with
  * an inner ring for 13–00 in 24-hour locales and an AM/PM switch in 12-hour
  * ones. In the minute step the inside of the face is a second zone: a tap or
@@ -231,6 +233,33 @@ class Popover {
 
 // --- DayPicker ------------------------------------------------------------
 
+// Days level: an endless list of weeks, moved with a transform (no native
+// scrolling, so no scrollbar). Weeks are counted from a fixed week (`EPOCH`),
+// which makes a position in the list a plain number: `pos` is the index of
+// the week at the top of the viewport, fractional while it moves.
+const DP_ROW_PX        = 34;                     // a week row (= .dp-day height in style.css)
+const DP_GAP_PX        = 2;                      // gap between rows (= .dp-weeks-track gap)
+const DP_PITCH         = DP_ROW_PX + DP_GAP_PX;
+const DP_ROWS          = 6;                      // weeks in view
+const DP_BUILT_BEFORE  = 10;                     // weeks kept built above …
+const DP_BUILT_AFTER   = 20;                     // … and below the top of the view
+const DP_EDGE_WEEKS    = 4;                      // rebuild when the view gets this close to an end
+const DP_DRAG_PX       = 6;                      // movement before a press becomes a swipe
+const DP_FLING_MS      = 140;                    // how far a flick carries (velocity × this)
+const WHEEL_NOTCH_PX   = 40;                     // wheel / trackpad travel per month step
+const WHEEL_REPEAT_MS  = 90;                     // trackpads: at most one step per this
+const SWIPE_STEP_PX    = 40;                     // months / years grids: swipe distance for a step
+
+const EPOCH    = startOfWeek(new Date(1970, 0, 7));
+const utcDay   = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+const weekIdx  = (d) => Math.round((utcDay(startOfWeek(d)) - utcDay(EPOCH)) / (7 * 86400000));
+const rowStart = (i) => addDays(EPOCH, 7 * i);
+const monthPos = (month) => weekIdx(firstOfMonth(month));          // the week holding the 1st
+/** The month a list position reads as: the one the third row is in. */
+const monthAt  = (pos) => firstOfMonth(addDays(rowStart(Math.round(pos) + 2), 3));
+const easeOut  = (t) => 1 - Math.pow(1 - t, 3);
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 export class DayPicker extends Popover {
   /**
    * @param {object}   opts
@@ -260,6 +289,12 @@ export class DayPicker extends Popover {
     this.titleEl.addEventListener('click', () => this.zoomOut());
     this.bodyEl.addEventListener('click', (e) => this.onCellClick(e));
     this.bodyEl.addEventListener('keydown', (e) => this.onKey(e));
+    // Anywhere on the calendar the wheel steps a month (year, twelve years)
+    this.el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+
+    this.wheelAcc = 0;
+    this.wheelAt  = 0;
+    this.stepAt   = 0;
   }
 
   /**
@@ -276,9 +311,15 @@ export class DayPicker extends Popover {
     this.focus  = startOfDay(value);
     this.view   = firstOfMonth(this.focus);
     this.level  = select === 'month' ? 'months' : 'days';
+    this.slide  = 0;
     this.render();
     this.show(anchor);
     this.focusCell();
+  }
+
+  close(returnFocus = false) {
+    this.stopTween();
+    super.close(returnFocus);
   }
 
   pick(date) {
@@ -286,12 +327,15 @@ export class DayPicker extends Popover {
     this.onPick?.(startOfDay(date));
   }
 
-  /** Previous / next month, year or block of years, depending on the level. */
+  /** Previous / next month (scrolls), year or block of years (slides). */
   shift(dir) {
     const y = this.view.getFullYear(), m = this.view.getMonth();
-    if (this.level === 'days')   this.view = new Date(y, m + dir, 1);
-    if (this.level === 'months') this.view = new Date(y + dir, m, 1);
-    if (this.level === 'years')  this.view = new Date(y + dir * YEARS_SHOWN, m, 1);
+    if (this.level === 'days') {
+      this.scrollToMonth(new Date(y, m + dir, 1));
+      return;
+    }
+    this.view  = this.level === 'months' ? new Date(y + dir, m, 1) : new Date(y + dir * YEARS_SHOWN, m, 1);
+    this.slide = dir;
     this.render();
   }
 
@@ -300,11 +344,13 @@ export class DayPicker extends Popover {
     if (this.level === 'days') this.level = 'months';
     else if (this.level === 'months') this.level = 'years';
     else return;
+    this.slide = 0;
     this.render();
     this.focusCell();
   }
 
   onCellClick(e) {
+    if (this.suppressClick) return; // the end of a swipe, not a pick
     const cell = e.target.closest('button[data-date]');
     if (!cell) return;
     const date = new Date(`${cell.dataset.date}T00:00:00`);
@@ -322,6 +368,7 @@ export class DayPicker extends Popover {
       this.view  = new Date(date.getFullYear(), this.view.getMonth(), 1);
       this.level = 'months';
     }
+    this.slide = 0;
     this.render();
     this.focusCell();
   }
@@ -345,24 +392,62 @@ export class DayPicker extends Popover {
       }
       else if (e.key === 'Home') next = startOfWeek(f);
       else if (e.key === 'End')  next = addDays(startOfWeek(f), 6);
-      if (next) { this.focus = startOfDay(next); this.view = firstOfMonth(this.focus); }
-    } else {
-      const unit = this.level === 'months' ? 1 : 12; // months per cell
-      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 }[e.key];
-      const page = { PageUp: -1, PageDown: 1 }[e.key];
-      const months = step ? step * unit
-                   : page ? page * unit * (this.level === 'months' ? 12 : YEARS_SHOWN) : 0;
-      if (months) {
-        next = new Date(this.view.getFullYear(), this.view.getMonth() + months, 1);
-        this.view  = next;
-        this.focus = new Date(next.getFullYear(), next.getMonth(),
-          Math.min(f.getDate(), daysInMonth(next.getFullYear(), next.getMonth())));
+      if (!next) return;
+      e.preventDefault();
+      this.focus = startOfDay(next);
+      if (sameMonth(this.focus, this.view)) {
+        this.setRoving();
+        this.focusCell();
+      } else {
+        this.scrollToMonth(firstOfMonth(this.focus), true); // into the new month
       }
+      return;
     }
-    if (!next) return;
+
+    const unit = this.level === 'months' ? 1 : 12; // months per cell
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 }[e.key];
+    const page = { PageUp: -1, PageDown: 1 }[e.key];
+    const months = step ? step * unit
+                 : page ? page * unit * (this.level === 'months' ? 12 : YEARS_SHOWN) : 0;
+    if (!months) return;
     e.preventDefault();
+    const before = this.view;
+    next = new Date(before.getFullYear(), before.getMonth() + months, 1);
+    this.view  = next;
+    this.focus = new Date(next.getFullYear(), next.getMonth(),
+      Math.min(f.getDate(), daysInMonth(next.getFullYear(), next.getMonth())));
+    // slide only when the grid's page changes (another year / block of years)
+    const page0 = this.level === 'months' ? before.getFullYear() : Math.floor(before.getFullYear() / YEARS_SHOWN);
+    const page1 = this.level === 'months' ? next.getFullYear()   : Math.floor(next.getFullYear() / YEARS_SHOWN);
+    this.slide = Math.sign(page1 - page0);
     this.render();
     this.focusCell();
+  }
+
+  /**
+   * One month (year, twelve years) per wheel notch while the pointer is on
+   * the calendar. A trackpad sends many small deltas: they add up to steps,
+   * at most one per WHEEL_REPEAT_MS.
+   */
+  onWheel(e) {
+    if (!this.isOpen || !e.deltaY) return;
+    e.preventDefault(); // the page or dialog behind doesn't scroll
+    const px  = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    const now = performance.now();
+
+    if (Math.abs(px) >= WHEEL_NOTCH_PX) {          // a mouse wheel notch
+      this.wheelAcc = 0;
+      this.shift(Math.sign(px));
+      return;
+    }
+    if (now - this.wheelAt > 200) this.wheelAcc = 0; // a new gesture
+    this.wheelAt = now;
+    this.wheelAcc += px;
+    if (Math.abs(this.wheelAcc) >= WHEEL_NOTCH_PX && now - this.stepAt >= WHEEL_REPEAT_MS) {
+      this.stepAt = now;
+      this.shift(Math.sign(this.wheelAcc));
+      this.wheelAcc = 0;
+    }
   }
 
   focusCell() {
@@ -373,20 +458,19 @@ export class DayPicker extends Popover {
     const today = new Date();
     this.el.dataset.level  = this.level;
     this.el.dataset.select = this.select;
+    this.stopTween();
 
     if (this.level === 'days') {
-      this.setHead(this.view.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' }),
-        sameMonth(this.view, today), 'Previous month', 'Next month', true);
-      this.bodyEl.replaceChildren(this.renderDays());
+      this.bodyEl.replaceChildren(this.renderDays()); // sets the head itself, live while scrolling
     } else if (this.level === 'months') {
       const y = this.view.getFullYear();
       this.setHead(String(y), y === today.getFullYear(), 'Previous year', 'Next year', true);
-      this.bodyEl.replaceChildren(this.renderMonths());
+      this.bodyEl.replaceChildren(this.withSlide(this.renderMonths()));
     } else {
       const start = Math.floor(this.view.getFullYear() / YEARS_SHOWN) * YEARS_SHOWN;
       this.setHead(`${start} – ${start + YEARS_SHOWN - 1}`, false,
         `Previous ${YEARS_SHOWN} years`, `Next ${YEARS_SHOWN} years`, false);
-      this.bodyEl.replaceChildren(this.renderYears(start));
+      this.bodyEl.replaceChildren(this.withSlide(this.renderYears(start)));
     }
     if (this.isOpen) this.position(); // the height can differ between levels
   }
@@ -403,48 +487,206 @@ export class DayPicker extends Popover {
     this.nextEl.title = nextLabel;
   }
 
-  /** Six weeks (always six: the popover never changes height), week numbers first. */
+  // -- days level: the list of weeks ---------------------------------
+
+  /** Weekday names, then a six-week window onto the list, at this.view. */
   renderDays() {
-    const grid  = el('div', 'dp-days', { role: 'grid' });
-    const start = startOfWeek(this.view);
-    // keep the roving focus on a day that's on screen
-    if (this.focus < start || this.focus >= addDays(start, 42)) this.focus = new Date(this.view);
+    const grid = el('div', 'dp-days', { role: 'grid' });
 
     const head = el('div', 'dp-row dp-weekdays', { role: 'row' });
     head.appendChild(el('span'));
     for (let d = 0; d < 7; d++) {
       const name = el('span');
-      name.textContent = addDays(start, d).toLocaleDateString(LOCALE, { weekday: 'narrow' });
+      name.textContent = addDays(EPOCH, d).toLocaleDateString(LOCALE, { weekday: 'narrow' });
       head.appendChild(name);
     }
-    grid.appendChild(head);
 
-    for (let w = 0; w < 6; w++) {
-      const monday = addDays(start, 7 * w);
-      const row = el('div', 'dp-row', { role: 'row' });
-      if (this.select === 'week' && this.shown && isSameDay(startOfWeek(this.shown), monday)) {
-        row.classList.add('is-shown');
-      }
+    this.weeksEl = el('div', 'dp-weeks');
+    this.trackEl = el('div', 'dp-weeks-track');
+    this.weeksEl.appendChild(this.trackEl);
+    this.weeksEl.addEventListener('pointerdown',   (e) => this.onDragStart(e));
+    this.weeksEl.addEventListener('pointermove',   (e) => this.onDragMove(e));
+    this.weeksEl.addEventListener('pointerup',     (e) => this.onDragEnd(e));
+    this.weeksEl.addEventListener('pointercancel', (e) => this.onDragEnd(e));
+    // Only the transform moves the weeks. An overflow: hidden box can still be
+    // scrolled by script (focus, find in page …), which would put the list
+    // out of line with this.pos: undo that at once.
+    this.weeksEl.addEventListener('scroll', () => { this.weeksEl.scrollTop = 0; });
+    grid.append(head, this.weeksEl);
 
-      const n  = getWeekNumber(monday);
-      const wk = cellButton('dp-wk', n, `Week ${n}`);
-      wk.dataset.date = toDateInputValue(monday);
-      row.appendChild(wk);
+    this.pos = monthPos(this.view);
+    this.activeMonth = null;
+    this.buildWeeks(this.pos - DP_BUILT_BEFORE);
+    this.applyPos();
+    this.setRoving();
+    return grid;
+  }
 
-      for (let d = 0; d < 7; d++) {
-        const day = addDays(monday, d);
-        const b = cellButton('dp-day', day.getDate(),
-          day.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
-        b.setAttribute('role', 'gridcell');
-        b.dataset.date = toDateInputValue(day);
-        if (isSameDay(day, this.focus)) b.tabIndex = 0;
-        if (day.getMonth() !== this.view.getMonth()) b.classList.add('out');
-        if (isToday(day)) b.classList.add('today');
-        if (this.select === 'day' && this.shown && isSameDay(day, this.shown)) b.classList.add('is-shown');
-        row.appendChild(b);
-      }
-      grid.appendChild(row);
+  /** (Re)builds the weeks from week index `start` on. */
+  buildWeeks(start) {
+    this.builtFrom = start;
+    const rows = [];
+    for (let i = start; i < start + DP_BUILT_BEFORE + DP_BUILT_AFTER; i++) rows.push(this.weekRow(rowStart(i)));
+    this.trackEl.replaceChildren(...rows);
+    this.activeMonth = null; // new rows: their dimming is set by syncMonth()
+  }
+
+  weekRow(monday) {
+    const row = el('div', 'dp-row', { role: 'row' });
+    if (this.select === 'week' && this.shown && isSameDay(startOfWeek(this.shown), monday)) {
+      row.classList.add('is-shown');
     }
+
+    const n  = getWeekNumber(monday);
+    const wk = cellButton('dp-wk', n, `Week ${n}`);
+    wk.dataset.date = toDateInputValue(monday);
+    row.appendChild(wk);
+
+    for (let d = 0; d < 7; d++) {
+      const day = addDays(monday, d);
+      const b = cellButton('dp-day', day.getDate(),
+        day.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+      b.setAttribute('role', 'gridcell');
+      b.dataset.date  = toDateInputValue(day);
+      b.dataset.month = `${day.getFullYear()}-${day.getMonth()}`;
+      if (isToday(day)) b.classList.add('today');
+      if (this.select === 'day' && this.shown && isSameDay(day, this.shown)) b.classList.add('is-shown');
+      row.appendChild(b);
+    }
+    return row;
+  }
+
+  /** Moves the list to this.pos, keeping enough weeks built around it. */
+  applyPos() {
+    const top = this.pos - this.builtFrom, bottom = this.builtFrom + DP_BUILT_BEFORE + DP_BUILT_AFTER - (this.pos + DP_ROWS);
+    if (top < DP_EDGE_WEEKS || bottom < DP_EDGE_WEEKS) {
+      const hadFocus = this.trackEl.contains(document.activeElement);
+      this.buildWeeks(Math.round(this.pos) - DP_BUILT_BEFORE);
+      this.setRoving();
+      if (hadFocus) this.focusCell();
+    }
+    this.trackEl.style.transform = `translateY(${-(this.pos - this.builtFrom) * DP_PITCH}px)`;
+    this.syncMonth();
+  }
+
+  /** Title and dimming follow the month in view (live while scrolling). */
+  syncMonth() {
+    const m = monthAt(this.pos);
+    if (this.activeMonth && sameMonth(m, this.activeMonth)) return;
+    this.activeMonth = m;
+    const key = `${m.getFullYear()}-${m.getMonth()}`;
+    for (const b of this.trackEl.querySelectorAll('.dp-day')) b.classList.toggle('out', b.dataset.month !== key);
+    this.setHead(m.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' }),
+      sameMonth(m, new Date()), 'Previous month', 'Next month', true);
+  }
+
+  /** Roving tabindex: the focused day, or the 1st of the month in view. */
+  setRoving() {
+    let key = toDateInputValue(this.focus);
+    if (!this.trackEl.querySelector(`.dp-day[data-date="${key}"]`) || !sameMonth(this.focus, this.view)) {
+      if (!sameMonth(this.focus, this.view)) this.focus = new Date(this.view);
+      key = toDateInputValue(this.focus);
+    }
+    for (const b of this.trackEl.querySelectorAll('button')) b.tabIndex = b.dataset.date === key && b.classList.contains('dp-day') ? 0 : -1;
+  }
+
+  /** Scrolls the list to `month` (from wherever it is, also mid-scroll). */
+  scrollToMonth(month, focusAfter = false) {
+    this.view = firstOfMonth(month);
+    this.tweenTo(monthPos(this.view), () => {
+      this.setRoving();
+      if (focusAfter) this.focusCell();
+    });
+  }
+
+  tweenTo(target, done) {
+    this.stopTween();
+    const from = this.pos, dist = target - from;
+    if (!dist || REDUCED_MOTION.matches) {
+      this.pos = target;
+      this.applyPos();
+      done?.();
+      return;
+    }
+    const ms = Math.min(480, 200 + 28 * Math.abs(dist)); // longer trips take a little longer
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms);
+      this.pos = from + dist * easeOut(t);
+      this.applyPos();
+      if (t < 1) this.tween = requestAnimationFrame(step);
+      else { this.tween = null; done?.(); }
+    };
+    this.tween = requestAnimationFrame(step);
+  }
+
+  stopTween() {
+    if (this.tween) cancelAnimationFrame(this.tween);
+    this.tween = null;
+  }
+
+  // -- swiping through the weeks ---------------------------------------
+
+  onDragStart(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    this.drag = { id: e.pointerId, y0: e.clientY, pos0: this.pos, moving: false, samples: [[e.timeStamp, e.clientY]] };
+  }
+
+  onDragMove(e) {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) return;
+    const dy = e.clientY - d.y0;
+    if (!d.moving) {
+      if (Math.abs(dy) < DP_DRAG_PX) return;
+      d.moving = true;
+      d.y0 = e.clientY; d.pos0 = this.pos;       // no jump by the threshold
+      this.weeksEl.setPointerCapture(e.pointerId);
+      this.weeksEl.classList.add('is-dragging');
+      this.stopTween();
+    }
+    this.pos = d.pos0 - (e.clientY - d.y0) / DP_PITCH; // the weeks follow the finger
+    this.applyPos();
+    d.samples.push([e.timeStamp, e.clientY]);
+    if (d.samples.length > 6) d.samples.shift();
+  }
+
+  /** Lets go: carried on by the flick's speed, settles on the nearest month. */
+  onDragEnd(e) {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) return;
+    this.drag = null;
+    if (!d.moving) return; // a tap: the click picks the day
+    this.weeksEl.classList.remove('is-dragging');
+    this.suppressClick = true;
+    setTimeout(() => { this.suppressClick = false; }, 0);
+
+    const [t0, y0] = d.samples[0], [t1, y1] = d.samples[d.samples.length - 1];
+    const velocity = t1 > t0 && e.type !== 'pointercancel' ? (y1 - y0) / (t1 - t0) : 0; // px / ms
+    const aim = this.pos - (velocity * DP_FLING_MS) / DP_PITCH;
+
+    const m = monthAt(aim);
+    const candidates = [-1, 0, 1].map((k) => new Date(m.getFullYear(), m.getMonth() + k, 1));
+    const target = candidates.reduce((a, b) => (Math.abs(monthPos(b) - aim) < Math.abs(monthPos(a) - aim) ? b : a));
+    this.scrollToMonth(target);
+  }
+
+  // -- months / years levels ---------------------------------------------
+
+  /** Slides a new page of months / years in from the direction of travel; swipeable. */
+  withSlide(grid) {
+    if (this.slide) grid.classList.add(this.slide > 0 ? 'dp-slide-next' : 'dp-slide-prev');
+    this.slide = 0;
+    let start = null;
+    grid.addEventListener('pointerdown', (e) => { start = { id: e.pointerId, y: e.clientY }; });
+    grid.addEventListener('pointerup', (e) => {
+      if (!start || e.pointerId !== start.id) return;
+      const dy = e.clientY - start.y;
+      start = null;
+      if (Math.abs(dy) < SWIPE_STEP_PX) return;
+      this.suppressClick = true;
+      setTimeout(() => { this.suppressClick = false; }, 0);
+      this.shift(dy < 0 ? 1 : -1); // swipe up: later, as in the days list
+    });
     return grid;
   }
 
