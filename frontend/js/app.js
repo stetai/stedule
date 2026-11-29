@@ -677,11 +677,22 @@ async function save() {
 // ------------------------------------------------------------
  
 function goToToday() {
-  currentDate = new Date();
+  const today = new Date();
+
   if (currentView === 'review') {
+    currentDate = today;
     scrollReviewToBottom();   // "today" in the review grid = the newest row
     return;
   }
+
+  if (currentView === 'week') {
+    // One slide, however far away. currentDate is set once the slide has
+    // landed: it must not change while the weeks are moving.
+    if (slideToWeekOf(today, () => { currentDate = new Date(); })) return;
+    if (weekScrollEl) _savedScrollTop = weekScrollEl.scrollTop;   // a slide is already running: re-render
+  }
+
+  currentDate = today;
   renderCalendar();
 }
  
@@ -1120,6 +1131,11 @@ function slideToWeekOf(date, onDone) {
     // the bubble's incoming number, so it shows the right week while sliding
     const num = weekStrips.num.children[idx];
     if (num) num.textContent = getWeekNumber(startOfWeek(date));
+
+    // If the incoming week holds today, its now line must exist (and have been
+    // styled once) before the slide starts, or it has nothing to fade in from.
+    updateNowIndicator();
+    for (const el of nowIndicatorEls()) getComputedStyle(el).opacity;
   }
   return slideToWeek(dir, onDone, weeks);
 }
@@ -1351,7 +1367,7 @@ function animateTracksTo(shift, onDone) {
 }
  
 function settleTrack(direction, onDone, weeks = direction) {
-  setNowOpacity(nowVisibility(direction), true); // fades in step with the slide
+  setNowOpacity(nowVisibility(weeks), true); // fades in step with the slide
   animateTracksTo(direction, () => {
     finishWeekChange(direction, weeks);
     onDone?.();
@@ -4636,8 +4652,6 @@ function updatePeriodLabel() {
   const canJump = currentView !== 'review';
   elPeriodBtn.disabled = !canJump;
   elPeriodBtn.title = canJump ? `${full} · Jump to a date` : full;
-
-  updateTodayButton();
 }
 
 // --- Jump to date -------------------------------------------
@@ -4659,20 +4673,6 @@ function jumpToDate(date) {
   if (weekScrollEl) _savedScrollTop = weekScrollEl.scrollTop;
   currentDate = new Date(date);
   renderCalendar();
-}
-
-/** Marks "Today" (coral dot) while today is not inside the shown period. */
-function updateTodayButton() {
-  const today = new Date();
-  let showing = true;
-  if (currentView === 'month') {
-    showing = today.getFullYear() === currentDate.getFullYear() && today.getMonth() === currentDate.getMonth();
-  } else if (currentView === 'week') {
-    showing = isSameDay(startOfWeek(today), startOfWeek(currentDate));
-  } else if (currentView === 'day') {
-    showing = isSameDay(today, currentDate);
-  }
-  $('btn-today').classList.toggle('is-away', !showing);
 }
 
 function formError(element) {
@@ -4969,7 +4969,6 @@ function cancelAllDayFlip(row) {
  * periodic sweep to refresh styling
  */
 function refreshTimeSensitiveUI() {
-  updateTodayButton(); // the shown period may stop containing today at midnight
   if (currentView !== 'week' && currentView !== 'day') return;
  
   const todayKey = toDateInputValue(new Date());

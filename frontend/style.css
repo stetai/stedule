@@ -311,24 +311,6 @@ select {
 /* Paging buttons only light up on hover; the well already groups them */
 .hdr-nav .seg-btn:hover { background: var(--color-surface-2); }
 
-/* "Today" carries a coral dot (the app's today colour) while today is
-   not on screen, so it doubles as a "you've wandered off" hint. */
-.hdr-today::before {
-  content: "";
-  position: absolute;            /* sits in the padding: no layout shift */
-  left: 6px;
-  top: calc(50% - 2.5px);
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--color-today);
-  transform: scale(0);
-  transition: transform 0.2s;
-}
-
-.hdr-today.is-away { color: var(--color-text); }
-.hdr-today.is-away::before { transform: scale(1); }
-
 /* View switcher: equal-width segments and one thumb that slides to the
    active one (--seg-index is set by switchView()). */
 .seg-views {
@@ -400,17 +382,14 @@ select {
 
 }
 
-/* Very narrow phones: tighter segments so "Review" still fits.
-   "Today" keeps its padding: the coral dot lives in it. */
+/* Very narrow phones: tighter segments so "Review" still fits. */
 @media (max-width: 359px) {
-  .seg-btn:not(.hdr-today) { padding: 0 var(--space-sm); }
+  .seg-btn { padding: 0 var(--space-sm); }
   .seg-icon { padding: 0 6px; }
-  .hdr-today { padding: 0 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .seg-views::before,
-  .hdr-today::before { transition: none; }
+  .seg-views::before { transition: none; }
 }
 
 /* ============================================================
