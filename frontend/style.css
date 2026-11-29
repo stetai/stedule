@@ -730,10 +730,8 @@ select {
 }
 
 /* Previous / next week: holding the dragged event here pages the week view
-   right away and again every --drag-nav-repeat (set from app.js) */
+   right away and again every DRAG_NAV_REPEAT_MS (app.js) */
 .drag-zone-nav {
-  position: relative;
-  overflow: hidden;            /* clips the countdown line to the radius */
   flex: 0 0 64px;
   padding: 0;
 }
@@ -753,28 +751,6 @@ select {
   background: var(--color-surface-2);
   border-color: var(--color-text-muted);
   color: var(--color-text);
-}
-
-/* Countdown to the next page turn */
-.drag-zone-nav.armed::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  width: 100%;
-  background: var(--color-today);
-  transform-origin: left;
-  animation: drag-nav-repeat var(--drag-nav-repeat, 800ms) linear infinite;
-}
-
-@keyframes drag-nav-repeat {
-  from { transform: scaleX(0); }
-  to   { transform: scaleX(1); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .drag-zone-nav.armed::after { animation: none; transform: none; }
 }
 
 /* ============================================================
@@ -1239,7 +1215,9 @@ select:focus {
 .week-scroll::after {
   content: "";
   display: block;
-  height: var(--week-end-gap, 0px);
+  /* + room for the touch-drag lift (startDragLift() in app.js) when the
+     view is already scrolled to the end of the day */
+  height: calc(var(--week-end-gap, 0px) + var(--drag-lift-pad, 0px));
 }
 
 .week-body {
