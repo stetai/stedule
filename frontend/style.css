@@ -694,52 +694,53 @@ select {
 }
 
 /* --------------------------------------------------------
-   drag-drop zone (dragging an existing event chip)
-   Reuses .quick-add-bar for the same position and slide-in. Its height is
-   copied from the quick-add bar at drag start (matchQuickBarHeight() in
-   app.js): this bar has no text field, so equal padding alone made it
-   shorter.
+   drag-drop bar (dragging an existing event chip)
+   Reuses .quick-add-bar for position, padding and slide-in. Its buttons are
+   as tall as the quick-add bar's row of controls (--drag-ctrl-h, set by
+   matchDragBarSize() in app.js), so the bar matches the quick-add bar
+   without its time line. The buttons are .btn .btn-ghost like the quick-add
+   bar's; the gaps between them are plain bar.
 -------------------------------------------------------- */
 
 .drag-drop-zone {
   flex-direction: row;
-  align-items: stretch;
-  padding: 0;
-  gap: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
 }
 
 .drag-zone {
-  display: flex;
-  align-items: center;
+  height: var(--drag-ctrl-h, 36px);
   justify-content: center;
-  font-size: 0.85rem;
   color: var(--color-text-muted);
+  cursor: grabbing;            /* the pointer still holds the event */
 }
 
+.drag-zone:hover { background: transparent; } /* .btn hover: only the armed state counts here */
+
 .drag-zone-cancel {
-  flex: 1;
-  transition: background 0.15s, color 0.15s;
+  flex: 0 1 11rem;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
 .drag-zone-cancel.armed {
   background: var(--color-danger);
+  border-color: var(--color-danger);
   color: var(--color-text);
 }
 
-/* Previous / next week: hovering with the dragged event pages the week view
+/* Previous / next week: holding the dragged event here pages the week view
    right away and again every --drag-nav-repeat (set from app.js) */
 .drag-zone-nav {
   position: relative;
+  overflow: hidden;            /* clips the countdown line to the radius */
   flex: 0 0 64px;
-  transition: background 0.15s, color 0.15s;
+  padding: 0;
 }
 
-.drag-zone-prev-week { border-right: 1px solid var(--color-border); }
-.drag-zone-next-week { border-left:  1px solid var(--color-border); }
-
 .drag-zone-nav svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
@@ -747,8 +748,10 @@ select {
   stroke-linejoin: round;
 }
 
-.drag-zone-nav.armed {
+.drag-zone-nav.armed,
+.drag-zone-nav.armed:hover {
   background: var(--color-surface-2);
+  border-color: var(--color-text-muted);
   color: var(--color-text);
 }
 
@@ -1500,7 +1503,6 @@ select:focus {
   z-index: 100 !important;
   opacity: 1 !important;
   filter: none !important;
-  box-shadow: var(--shadow-lg);
   cursor: grabbing;
   touch-action: none;
 }
@@ -1530,14 +1532,9 @@ select:focus {
 }
 
 .week-event.dimmed {
-  opacity: 0.25;
-}
-
-/* Cancelling a drag whose original week is no longer on screen */
-.week-event.vanishing {
-  opacity: 0 !important;
-  transform: scale(0.94);
-  transition: opacity 180ms ease, transform 180ms ease;
+  /* Just noticeable: signals drag mode and lifts the dragged event out,
+     without washing out the rest of the week */
+  opacity: var(--drag-dim-opacity, 0.72);
 }
 
 /* Cancelling a drag */
@@ -1555,7 +1552,6 @@ select:focus {
 @media (prefers-reduced-motion: reduce) {
   .week-event.dim-transition,
   .week-event.returning,
-  .week-event.vanishing,
   .week-event.flip-transition {
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;

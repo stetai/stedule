@@ -431,14 +431,14 @@
 
   <!-- Drag-drop zone -->
   <div class="quick-add-bar drag-drop-zone" id="drag-drop-zone" aria-hidden="true">
-    <!-- Hold the dragged event over an arrow to page weeks (repeats every 0.8 s) -->
-    <div class="drag-zone drag-zone-nav drag-zone-prev-week" data-zone="prev-week" data-dir="-1">
+    <!-- Drag targets, not clickable buttons: they react to the dragged event.
+         Arrows page weeks (at once, then every 0.8 s); Cancel previews and
+         performs the cancel. The gaps between them are plain bar. -->
+    <div class="btn btn-ghost drag-zone drag-zone-nav drag-zone-prev-week" data-zone="prev-week" data-dir="-1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
     </div>
-    <div class="drag-zone drag-zone-cancel" id="drag-cancel-zone" data-zone="cancel">
-      Drop here to cancel
-    </div>
-    <div class="drag-zone drag-zone-nav drag-zone-next-week" data-zone="next-week" data-dir="1">
+    <div class="btn btn-ghost drag-zone drag-zone-cancel" id="drag-cancel-zone" data-zone="cancel">Cancel</div>
+    <div class="btn btn-ghost drag-zone drag-zone-nav drag-zone-next-week" data-zone="next-week" data-dir="1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
     </div>
   </div>

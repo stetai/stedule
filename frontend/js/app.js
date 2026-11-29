@@ -129,6 +129,9 @@ const LONG_PRESS_PX       = 10;   // touch: movement that cancels a pending long
 const DIM_SPEED_PX_PER_MS = 1.3;  // ripple speed for the dim/un-dim wave
 const DIM_TRANSITION_MS   = 220;  // must match .week-event.dim-transition in style.css
 const DRAG_NAV_REPEAT_MS  = 800;  // holding a dragged event over a week arrow pages again this often
+const AUTOSCROLL_ZONE_PX       = 72;   // band at the pane's top/bottom edge where a drag scrolls
+const AUTOSCROLL_MAX_PX_PER_MS = 0.8;  // speed at the very edge (and beyond it)
+let dimNewWeekChips = false;           // weeks built now start dimmed (an event is being dragged)
 
 //future dynamic access
 let _weekDayNum    = 7;
@@ -323,7 +326,7 @@ async function init() {
 
       // Only matters while the bar is open; this also fires on plain window
       // resizes, which must not cap the pane.
-      fitWeekScrollToQuickBar();
+      fitWeekScrollToBottomBar();
     };
 
     window.visualViewport.addEventListener('resize', updateQuickBarOffset);
@@ -981,7 +984,7 @@ function buildWeekPane(baseDate) {
       // A week built while an event is being dragged (paged in, or built in
       // idle time) joins the dimmed state; the drop's un-dim ripple reaches
       // these chips like any other.
-      if (chipDrag?.active) chip.classList.add('dim-transition', 'dimmed');
+      if (dimNewWeekChips) chip.classList.add('dim-transition', 'dimmed');
  
       col.appendChild(chip);
     }
@@ -1040,13 +1043,36 @@ function navigate(direction) {
  * @param {Function} [onDone] - runs once the new week is in place
  * @returns {boolean} whether a slide started
  */
-function slideToWeek(direction, onDone) {
+function slideToWeek(direction, onDone, weeks = direction) {
   if (trackBusy || !weekStrips?.frame.isConnected) return false;
   trackBusy = true;
   ensureNeighbourPanes(); // the incoming week may still be a placeholder
   holdAllDayHeights();    // one band height across all weeks while sliding
-  settleTrack(direction, onDone);
+  settleTrack(direction, onDone, weeks);
   return true;
+}
+
+/**
+ * Slides to the week containing `date`, however far away: for more than one
+ * week the target week is built into the incoming slot first, so it is
+ * still a single one-week slide on screen.
+ * @returns {boolean} whether a slide started (true without one if already there)
+ */
+function slideToWeekOf(date, onDone) {
+  const weeks = Math.round(dayDiff(startOfWeek(currentDate), startOfWeek(date)) / 7);
+  if (weeks === 0) { onDone?.(); return true; }
+  if (trackBusy || !weekStrips?.frame.isConnected) return false;
+
+  const dir = Math.sign(weeks);
+  if (Math.abs(weeks) > 1) {
+    const idx  = dir > 0 ? 2 : 0;
+    const pane = buildWeekPane(date);
+    for (const [key, track] of paneTracks()) track.children[idx].replaceWith(pane[key]);
+    // the bubble's incoming number, so it shows the right week while sliding
+    const num = weekStrips.num.children[idx];
+    if (num) num.textContent = getWeekNumber(startOfWeek(date));
+  }
+  return slideToWeek(dir, onDone, weeks);
 }
 
 // --- swipe to navigate ------------------------------
@@ -1251,7 +1277,7 @@ function mountWeekSwipe(fromAllDayHeight = null) {
     : Promise.resolve();
   scheduleNeighbourBuild(flipped);
 
-  fitWeekScrollToQuickBar(); // a re-render while quick-adding keeps the bar's edge
+  fitWeekScrollToBottomBar(); // a re-render while quick-adding keeps the bar's edge
 
   bindWeekSwipeGestures(frame);
 }
@@ -1275,10 +1301,10 @@ function animateTracksTo(shift, onDone) {
   });
 }
 
-function settleTrack(direction, onDone) {
+function settleTrack(direction, onDone, weeks = direction) {
   setNowOpacity(nowVisibility(direction), true); // fades in step with the slide
   animateTracksTo(direction, () => {
-    finishWeekChange(direction);
+    finishWeekChange(direction, weeks);
     onDone?.();
   });
 }
@@ -1292,7 +1318,7 @@ function cancelSwipe() {
   });
 }
 
-function finishWeekChange(direction) {
+function finishWeekChange(direction, weeks = direction) {
   const incomingIdx = direction > 0 ? 2 : 0; // slid fully into view
   const droppedIdx  = direction > 0 ? 0 : 2; // two weeks away now
   const incomingAllday = weekStrips.allday.children[incomingIdx];
@@ -1300,7 +1326,7 @@ function finishWeekChange(direction) {
   // (holdAllDayHeights); that's where its FLIP begins.
   const fromHeight = displayedAllDayHeight(weekStrips.alldayRow);
 
-  currentDate = addDays(currentDate, 7 * direction);
+  currentDate = addDays(currentDate, 7 * weeks);
   updatePeriodLabel();
 
   // Swap only the week that fell off for a cheap placeholder. Slots that
@@ -1311,6 +1337,13 @@ function finishWeekChange(direction) {
   for (const [key, track] of paneTracks()) {
     track.children[droppedIdx].remove();
     direction > 0 ? track.appendChild(placeholder[key]) : track.prepend(placeholder[key]);
+  }
+  // After a jump (slideToWeekOf) the week we left isn't adjacent any more:
+  // it becomes a placeholder too.
+  if (Math.abs(weeks) > 1) {
+    const behindIdx = direction > 0 ? 0 : 2;
+    const behind = pendingWeekPane(addDays(currentDate, direction > 0 ? -7 : 7));
+    for (const [key, track] of paneTracks()) track.children[behindIdx].replaceWith(behind[key]);
   }
 
   // Snap back to centered, instantly — the visible week doesn't move.
@@ -2373,7 +2406,7 @@ function startQuickAdd(col, startDate) {
   updateQuickBar();
 
   elQuickBar.classList.add('open');
-  fitWeekScrollToQuickBar();
+  fitWeekScrollToBottomBar();
 
   elQuickTitle.value = '';
   elQuickTitle.focus({ preventScroll: true });
@@ -2640,8 +2673,12 @@ function abortChipDrag() {
 
   document.body.style.overflow = '';
   stopDragNav();
-  elDragDropZone.classList.remove('open');
-  elDragCancelZone.classList.remove('armed');
+  if (chipDrag) {
+    cancelAnimationFrame(chipDrag.autoRaf);
+    clearTimeout(chipDrag.glideTimer);
+  }
+  dimNewWeekChips = false;
+  closeDragBar();
 
   if (chipDrag) {
     clearTimeout(chipDrag.longPressTimer);
@@ -2676,6 +2713,8 @@ function beginChipDrag(e) {
   chipDrag.durationMs     = evEnd - ev.start;
   chipDrag.newStart       = ev.start;
   chipDrag.newEnd         = evEnd;
+  chipDrag.origWeekDate   = new Date(`${chip.parentNode.dataset.date}T00:00:00`);
+  chipDrag.origTimeText   = chip.querySelector('.week-event-time')?.textContent ?? '';
 
   // which day of the span
   const grabbedDate = chipDrag.col.dataset.date
@@ -2697,14 +2736,22 @@ function beginChipDrag(e) {
   const clampedH  = Math.min(Math.max(durationH, 0.25), 24);
   chip.style.height = `${clampedH * HOUR_H - 1}px`;
 
+  chipDrag.dragHeight = chip.style.height;
+
   chip.classList.add('dragging');
 
+  dimNewWeekChips = true;
   const chipRect = chip.getBoundingClientRect();
   rippleDim(chipRect.left + chipRect.width / 2, chipRect.top + chipRect.height / 2, true, chip);
 
-  matchQuickBarHeight();
+  matchDragBarSize();
   elDragDropZone.style.setProperty('--drag-nav-repeat', `${DRAG_NAV_REPEAT_MS}ms`);
   elDragDropZone.classList.add('open');
+  fitWeekScrollToBottomBar(); // the pane ends at the bar, so auto-scroll starts at the visible edge
+
+  chipDrag.lastX = e.clientX;
+  chipDrag.lastY = e.clientY;
+  startChipAutoScroll();
 
   document.addEventListener('pointermove', onChipDragMove);
   document.addEventListener('pointerup', onChipDragEnd);
@@ -2718,45 +2765,79 @@ function onChipDragMove(e) {
 
   document.body.style.overflow = 'hidden'; // TODO: Is this where we can display event length exceeding 24h? 
 
-  const { chip } = chipDrag;
   chipDrag.lastX = e.clientX;
   chipDrag.lastY = e.clientY;
+  updateChipDrag();
+}
 
-  const el = document.elementFromPoint(e.clientX, e.clientY);
+/**
+ * Applies the last pointer position to the drag: bar feedback (cancel,
+ * paging), the cancel preview, and otherwise the chip following the pointer.
+ * Also called by auto-scroll and after a slide, without a pointer event.
+ */
+function updateChipDrag() {
+  const { chip } = chipDrag;
+  const x = chipDrag.lastX, y = chipDrag.lastY;
 
-  // -- Over the bottom bar: cancel or page weeks; the chip holds its place
-  const zone = el?.closest('.drag-zone');
+  const el   = document.elementFromPoint(x, y);
+  const zone = el?.closest('.drag-zone');          // a button of the bottom bar
+  chipDrag.overButton = !!zone;
+
   const overCancel = !!zone?.classList.contains('drag-zone-cancel');
-  chip.classList.toggle('will-cancel', overCancel);
   elDragCancelZone.classList.toggle('armed', overCancel);
+  chip.classList.toggle('will-cancel', overCancel);
+
+  if (!chipDrag.lifted) setCancelPreview(overCancel); // mid-slide the chip waits for landDraggedChip()
   if (!chipDrag.pendingEnd) updateDragNav(zone?.dataset.dir ? Number(zone.dataset.dir) : 0);
 
-  // Over the bar the chip keeps its time (no drifting down with the finger,
-  // no auto-scroll); mid-slide it is lifted out of the weeks and waits.
-  if (zone || chipDrag.lifted) return;
+  if (chipDrag.lifted || chipDrag.previewing || chipDrag.gliding) return;
 
-  // -- Over the grid: the chip follows the pointer
-  const newCol = el?.closest('.week-day-col');
-  if (newCol && newCol !== chipDrag.col) {
-    chipDrag.col = newCol;
-    newCol.appendChild(chip);
+  followPointer(x, y);
+}
+
+/**
+ * Chip under the pointer: the column below its x (also while the pointer is
+ * over the bottom bar), and its time from the vertical movement, kept inside
+ * the visible part of the day so it never hides behind the bar or the
+ * header; auto-scroll moves the day at those edges.
+ */
+function followPointer(x, y) {
+  const { chip } = chipDrag;
+
+  const col = dayColumnAtX(x);
+  if (col && col !== chipDrag.col) {
+    chipDrag.col = col;
+    col.appendChild(chip);
   }
 
   if (chipDrag.grabDayOffset === 0) {
-    // Grabbed the real start segment: vertical position is a genuine time.
-    const scrollDelta = weekScrollEl.scrollTop - chipDrag.startScrollTop;
-    const dy = e.clientY - chipDrag.startY + scrollDelta;
     const snap = HOUR_H / 4; // 15 minutes
-    let newTop = Math.round((chipDrag.startTop + dy) / snap) * snap;
-    const maxTop = 23.75 * HOUR_H;
-    chip.style.top = `${Math.max(0, Math.min(newTop, maxTop))}px`;
+    const scrollDelta = weekScrollEl.scrollTop - chipDrag.startScrollTop;
+    let top = chipDrag.startTop + (y - chipDrag.startY) + scrollDelta;
+
+    const visTop    = weekScrollEl.scrollTop;
+    const visBottom = visTop + weekScrollEl.clientHeight - Math.min(chip.offsetHeight, HOUR_H);
+    top = Math.min(Math.max(top, visTop), Math.max(visTop, visBottom));
+    top = Math.round(top / snap) * snap;
+    top = Math.max(0, Math.min(top, 23.75 * HOUR_H));
+    chip.style.top = `${top}px`;
   } else {
     // Grabbed a continuation segment: no real time to derive from pixels.
     chip.style.top = '0px';
   }
 
   updateChipDragTimes();
-  autoScrollDuringDrag(e, elDragDropZone);
+}
+
+/** The current week's day column at screen x (edge columns beyond the ends). */
+function dayColumnAtX(x) {
+  const cols = weekStrips?.body.children[1]?.querySelectorAll('.week-day-col');
+  if (!cols?.length) return null;
+  for (const col of cols) {
+    const r = col.getBoundingClientRect();
+    if (x < r.right) return col;
+  }
+  return cols[cols.length - 1];
 }
 
 /**
@@ -2794,6 +2875,125 @@ function updateChipDragTimes() {
   if (timeEl) timeEl.textContent = formatTime(chipDrag.newStart);
 }
 
+// --- Auto-scroll while dragging an event ---------------------
+//
+// Runs every frame for the whole drag, so it keeps scrolling while the
+// pointer rests in the edge band (pointer events only come on movement).
+// Starts gently as soon as the pointer enters the band and speeds up towards
+// the edge; below the pane (the bar's gaps) it runs at full speed. Over the
+// bar's buttons it pauses: those are actions, not "further down".
+
+function startChipAutoScroll() {
+  let prev = null, carry = 0;
+  const tick = (now) => {
+    if (!chipDrag?.active) return;
+    const dt = prev === null ? 0 : Math.min(now - prev, 50);
+    prev = now;
+
+    const v = chipAutoScrollVelocity();
+    if (v && dt) {
+      const before = weekScrollEl.scrollTop;
+      const want   = before + v * dt + carry;
+      weekScrollEl.scrollTop = want;
+      const after  = weekScrollEl.scrollTop;
+      carry = Math.max(-1, Math.min(1, want - after)); // sub-pixel steps add up instead of rounding away
+      if (after !== before) updateChipDrag();
+    } else {
+      carry = 0;
+    }
+    chipDrag.autoRaf = requestAnimationFrame(tick);
+  };
+  chipDrag.autoRaf = requestAnimationFrame(tick);
+}
+
+/** px/ms, positive = down, from where the pointer is relative to the pane. */
+function chipAutoScrollVelocity() {
+  if (chipDrag.lifted || chipDrag.previewing || chipDrag.overButton) return 0;
+  const r = weekScrollEl.getBoundingClientRect();
+  const y = chipDrag.lastY;
+  const down = (y - (r.bottom - AUTOSCROLL_ZONE_PX)) / AUTOSCROLL_ZONE_PX;
+  const up   = ((r.top + AUTOSCROLL_ZONE_PX) - y) / AUTOSCROLL_ZONE_PX;
+  const depth = Math.max(down, up);
+  if (depth <= 0) return 0;
+  const speed = AUTOSCROLL_MAX_PX_PER_MS * (0.15 + 0.85 * Math.min(1, depth) ** 2);
+  return down > 0 ? speed : -speed;
+}
+
+// --- Cancel preview -------------------------------------------
+//
+// While the pointer is on "Cancel", the chip glides to where cancelling puts
+// it: its original place, showing its original time. If its week isn't on
+// screen, it glides to the edge of the visible week on the side where its
+// week lies and tucks half out of view: "it goes back that way". Leaving
+// "Cancel" glides it back under the pointer.
+
+function setCancelPreview(on) {
+  if (on === !!chipDrag.previewing) return;
+  chipDrag.previewing = on;
+
+  const { chip } = chipDrag;
+  const timeEl = chip.querySelector('.week-event-time');
+
+  if (on) {
+    if (timeEl) timeEl.textContent = chipDrag.origTimeText;
+    const t = cancelPreviewTarget();
+    glideChip(t.col, t.style);
+  } else {
+    if (timeEl) timeEl.textContent = formatTime(chipDrag.newStart);
+    const col = chipDrag.col;
+    glideChip(col, { top: chipDrag.followTop, left: '0px', width: `${col.clientWidth}px`, height: chipDrag.dragHeight });
+  }
+}
+
+function cancelPreviewTarget() {
+  const d = chipDrag;
+  d.followTop = d.chip.style.top; // where to glide back to
+
+  if (weekStrips.body.children[1].contains(d.origCol)) {
+    return { col: d.origCol, style: { top: d.origTop, left: d.origLeft, width: d.origWidth, height: d.origHeight } };
+  }
+  const cols   = weekStrips.body.children[1].querySelectorAll('.week-day-col');
+  const before = d.origWeekDate < startOfWeek(currentDate);
+  const col    = before ? cols[0] : cols[cols.length - 1];
+  return { col, style: { top: d.origTop, left: before ? '-55%' : '55%', width: `${col.clientWidth}px`, height: d.origHeight } };
+}
+
+/**
+ * Animates the chip from where it is on screen into `col` with `style`
+ * (FLIP over top/left/width/height, the .returning transition).
+ */
+function glideChip(col, style) {
+  const { chip } = chipDrag;
+  clearTimeout(chipDrag.glideTimer);
+
+  const before = chip.getBoundingClientRect();
+  if (chip.parentNode !== col) col.appendChild(chip);
+  const parent = col.getBoundingClientRect();
+
+  chip.classList.remove('returning');
+  chip.style.transition = 'none';
+  Object.assign(chip.style, {
+    top: `${before.top - parent.top}px`, left: `${before.left - parent.left}px`,
+    right: 'auto', width: `${before.width}px`, height: `${before.height}px`,
+  });
+  void chip.offsetHeight; // commit the start geometry
+  chip.style.transition = '';
+  chip.classList.add('returning');
+  Object.assign(chip.style, style);
+
+  chipDrag.gliding = true;
+  chipDrag.glideTimer = setTimeout(() => {
+    if (!chipDrag) return;
+    chip.classList.remove('returning');
+    chipDrag.gliding = false;
+    if (!chipDrag.previewing) {
+      Object.assign(chip.style, { left: '0px', right: '0px', width: 'auto' });
+      updateChipDrag(); // catch up with the pointer
+      if (chipDrag.navDir) dragNavigate(chipDrag.navDir); // moved onto an arrow meanwhile: page now
+    }
+  }, 270); // > the 260ms .returning transition
+}
+
 // --- Paging weeks while dragging an event -------------------
 //
 // Holding the dragged event over an arrow of the bottom bar pages the week
@@ -2822,7 +3022,7 @@ function stopDragNav() {
 }
 
 function dragNavigate(dir) {
-  if (!chipDrag?.active || chipDrag.lifted || trackBusy) return;
+  if (!chipDrag?.active || chipDrag.lifted || chipDrag.gliding || chipDrag.previewing || trackBusy) return;
   liftDraggedChip();
   if (!slideToWeek(dir, landDraggedChip)) landDraggedChip();
 }
@@ -2867,18 +3067,29 @@ function landDraggedChip() {
     onChipDragEnd(chipDrag.pendingEnd);
     return;
   }
-  // The pointer may have left the arrow during the slide.
-  onChipDragMove({ pointerId: chipDrag.pointerId, clientX: chipDrag.lastX, clientY: chipDrag.lastY });
+  updateChipDrag(); // the pointer may have moved during the slide
 }
 
 /**
- * Gives the drag-drop bar the quick-add bar's height. Both are fixed bars in
- * the same place, but only the quick-add bar has a text field and buttons,
- * so equal padding alone left the drag bar shorter. (The quick-add bar is
- * only moved off-screen when closed, so it can be measured any time.)
+ * Sizes the drag-drop bar's buttons like the quick-add bar's row of controls
+ * (text field and buttons), without its time line: with the bar's own
+ * padding that makes it as tall as the quick-add bar minus the time.
  */
-function matchQuickBarHeight() {
-  elDragDropZone.style.height = `${elQuickBar.offsetHeight}px`;
+function matchDragBarSize() {
+  const row = $('quick-add-group');
+  elDragDropZone.style.setProperty('--drag-ctrl-h', `${row.offsetHeight}px`);
+}
+
+function closeDragBar() {
+  elDragDropZone.classList.remove('open');
+  elDragCancelZone.classList.remove('armed');
+  fitWeekScrollToBottomBar(); // the pane gets its natural height back
+}
+
+/** Starts the un-dim ripple at (x, y); weeks built from now on are undimmed. */
+function undimAfterDrag(x, y, exceptChip = null) {
+  dimNewWeekChips = false;
+  return rippleDim(x, y, false, exceptChip);
 }
 
 function onChipDragEnd(e) {
@@ -2897,36 +3108,33 @@ function onChipDragEnd(e) {
   }
 
   stopDragNav();
+  cancelAnimationFrame(chipDrag.autoRaf);
+  clearTimeout(chipDrag.glideTimer);
 
-  const { chip, ev, newStart, newEnd, origStart, origEnd } = chipDrag;
+  const drag = chipDrag;
+  const { chip, ev, newStart, newEnd, origStart, origEnd } = drag;
+  chipDrag = null;
 
   try { chip.releasePointerCapture(e.pointerId); } catch { /* already released */ }
 
-  const cancelled = e.type === 'pointercancel' || chip.classList.contains('will-cancel');
+  const cancelled = e.type === 'pointercancel' || drag.previewing || chip.classList.contains('will-cancel');
 
-  elDragDropZone.classList.remove('open');
-  elDragCancelZone.classList.remove('armed');
+  closeDragBar();
 
   // Every drag ends in a native click on the chip, cancelled or not, so the
   // guard has to be armed on both paths - otherwise cancelling a drag opens
   // the edit modal for the event you just decided not to move.
   armClickSuppression();
 
-  // Un-dim everyone else, radiating outward from wherever this was let go.
-  const waitMs = rippleDim(e.clientX, e.clientY, false, chip);
-
   if (cancelled) {
-    // Back to where it came from — animated if that's on screen; after
-    // paging away the original week isn't, so the chip just fades out.
-    const origVisible = weekStrips?.body.children[1]?.contains(chipDrag.origCol);
-    origVisible ? returnChipToOrigin(chipDrag) : vanishChip(chipDrag);
-    chipDrag = null;
-    setTimeout(cleanupDimClasses, waitMs);
+    finishCancelledDrag(drag, e);
     return;
   }
 
-  chip.classList.remove('dragging', 'will-cancel');
-  chipDrag = null;
+  // Un-dim everyone else, radiating outward from wherever this was let go.
+  const waitMs = undimAfterDrag(e.clientX, e.clientY, chip);
+
+  chip.classList.remove('dragging', 'will-cancel', 'returning');
 
   const unchanged = newStart.getTime() === origStart.getTime()
                  && newEnd.getTime()   === origEnd.getTime();
@@ -2941,6 +3149,46 @@ function onChipDragEnd(e) {
       commitDraggedEvent(ev, newStart, newEnd);
     }
   }, waitMs);
+}
+
+/**
+ * Cancelled drop: the event goes back where it was. If its week is on
+ * screen, the chip glides there. Otherwise the chip is put back silently
+ * and the view slides back to its week; the un-dim ripple then starts at the
+ * restored event, so you see where it went.
+ */
+function finishCancelledDrag(drag, e) {
+  const { chip, origCol } = drag;
+  const timeEl = chip.querySelector('.week-event-time');
+  if (timeEl) timeEl.textContent = drag.origTimeText;
+
+  if (weekStrips?.body.children[1]?.contains(origCol)) {
+    returnChipToOrigin(drag);
+    const waitMs = undimAfterDrag(e.clientX, e.clientY, chip);
+    setTimeout(cleanupDimClasses, waitMs);
+    return;
+  }
+
+  chip.classList.remove('dragging', 'will-cancel', 'returning');
+  chip.style.transition = '';
+  if (origCol.isConnected) {
+    origCol.appendChild(chip);
+    Object.assign(chip.style, { top: drag.origTop, left: drag.origLeft, right: '', width: drag.origWidth, height: drag.origHeight });
+  } else {
+    chip.remove(); // its week was dropped from the tracks; slideToWeekOf rebuilds it
+  }
+
+  const rippleFromEvent = () => {
+    const key  = chip.dataset.flipKey;
+    const back = chip.isConnected ? chip
+      : weekStrips?.body.children[1]?.querySelector(`.week-event[data-flip-key="${CSS.escape(key)}"]`);
+    const r = back?.getBoundingClientRect();
+    const waitMs = r
+      ? undimAfterDrag(r.left + r.width / 2, r.top + r.height / 2)
+      : undimAfterDrag(e.clientX, e.clientY);
+    setTimeout(cleanupDimClasses, waitMs);
+  };
+  if (!slideToWeekOf(drag.origWeekDate, rippleFromEvent)) rippleFromEvent();
 }
 
 /**
@@ -3041,30 +3289,35 @@ function closeQuickAdd() {
   elQuickTitle.value = '';
   elQuickBar.style.bottom = '0px';
   elQuickBar.classList.remove('open');
-  fitWeekScrollToQuickBar(); // closed: back to the natural height
+  fitWeekScrollToBottomBar(); // closed: back to the natural height
 }
 
 /**
- * While the quick-add bar is open, ends the week's scroll pane at the bar's
- * top edge so the hours behind it stay reachable. Otherwise the pane keeps
- * its natural height (no cap at all).
+ * While a bottom bar is open (quick-add, or the drag-drop bar while an event
+ * is dragged), ends the week's scroll pane at the bar's top edge so the
+ * hours behind it stay reachable and auto-scroll starts at the visible edge.
+ * Otherwise the pane keeps its natural height (no cap at all).
  *
- * Called whenever the bar opens, moves (keyboard, window resize) or closes,
- * and when a new scroll pane is mounted. The bar is only translated away
- * when closed, so its layout height is always there: measuring it without
+ * Called whenever a bar opens, moves (keyboard, window resize) or closes,
+ * and when a new scroll pane is mounted. The bars are only translated away
+ * when closed, so their layout height is always there: measuring without
  * checking .open is what used to cap the pane on every window resize.
  */
-function fitWeekScrollToQuickBar() {
+function fitWeekScrollToBottomBar() {
   if (!weekScrollEl) return;
 
-  if (!elQuickBar.classList.contains('open')) {
+  const bar = elQuickBar.classList.contains('open')     ? elQuickBar
+            : elDragDropZone.classList.contains('open') ? elDragDropZone
+            : null;
+  if (!bar) {
     weekScrollEl.style.maxHeight = '';
     return;
   }
 
-  const bottomOffset = parseFloat(elQuickBar.style.bottom) || 0;
-  const quickBarTop  = window.innerHeight - bottomOffset - elQuickBar.offsetHeight;
-  const height       = quickBarTop - weekScrollEl.getBoundingClientRect().top;
+  // Layout values, not the rect: the bar may still be sliding in.
+  const bottomOffset = parseFloat(bar.style.bottom) || 0;
+  const barTop       = window.innerHeight - bottomOffset - bar.offsetHeight;
+  const height       = barTop - weekScrollEl.getBoundingClientRect().top;
   if (height > 50) weekScrollEl.style.maxHeight = `${height}px`; // keep a usable pane on tiny screens
 }
 
@@ -4315,23 +4568,6 @@ function updateNowIndicator() {
 /**
  * Animates a cancelled drag's chip back to its pre-drag position, size and column.
  */
-/**
- * Cancelled drag whose original week has been paged away: the chip fades out
- * where it is and goes back to its original column (or away, if that week
- * has been dropped from the tracks; it is rebuilt from the unchanged event
- * when you page back).
- */
-function vanishChip(drag) {
-  const { chip, origCol, origTop, origLeft, origWidth, origHeight } = drag;
-  chip.classList.add('vanishing');
-  setTimeout(() => {
-    chip.classList.remove('vanishing', 'dragging', 'will-cancel');
-    if (!origCol.isConnected) { chip.remove(); return; }
-    origCol.appendChild(chip);
-    Object.assign(chip.style, { top: origTop, left: origLeft, right: '', width: origWidth, height: origHeight });
-  }, 200); // > the 180ms .vanishing transition
-}
-
 function returnChipToOrigin(drag) {
   const { chip, origCol, origTop, origLeft, origWidth, origHeight } = drag;
 
