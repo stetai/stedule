@@ -320,15 +320,9 @@ async function init() {
       const safePx = Math.min(offset, window.innerHeight * 0.5);
       elQuickBar.style.bottom = `${safePx}px`;
 
-      if (weekScrollEl) {
-        const bottomOffset = parseFloat(elQuickBar.style.bottom) || 0;
-        const quickBarTop  = window.innerHeight - bottomOffset - elQuickBar.offsetHeight;
-        const scrollTop    = weekScrollEl.getBoundingClientRect().top;
-        const newHeight    = quickBarTop - scrollTop;
-        if (newHeight > 50) {
-          weekScrollEl.style.maxHeight = `${newHeight}px`; 
-        }
-      }
+      // Only matters while the bar is open; this also fires on plain window
+      // resizes, which must not cap the pane.
+      fitWeekScrollToQuickBar();
     };
 
     window.visualViewport.addEventListener('resize', updateQuickBarOffset);
@@ -649,9 +643,16 @@ function switchView(view) {
   currentView = view;
 
   // Update the active button styles
-  document.querySelectorAll('.btn-view').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.view === view);
+  const viewBtns = [...document.querySelectorAll('.btn-view')];
+  viewBtns.forEach(btn => {
+    const on = btn.dataset.view === view;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
   });
+  // Slides the switcher's thumb (style.css: .seg-views::before)
+  const switcher = $('view-switcher');
+  switcher.style.setProperty('--seg-count', viewBtns.length);
+  switcher.style.setProperty('--seg-index', Math.max(0, viewBtns.findIndex(b => b.dataset.view === view)));
 
   // The review grid shows every week at once, so paging is meaningless there.
   const paging = view !== 'review';
@@ -684,23 +685,15 @@ function renderCalendar() {
   // Coming from another view, the now indicator just appears, no fade.
   if (currentView !== 'week') _nowOpacity = null;
 
-  // Update the period label in the header
+  updatePeriodLabel();
+
   if (currentView === 'month') {
-    elPeriod.textContent = currentDate.toLocaleString('default', {
-      month: 'long', year: 'numeric',
-    });
     renderMonthView();
   } else if (currentView === 'week') {
-    elPeriod.textContent = weekRangeLabel(currentDate);
     mountWeekSwipe(prevAllDayHeight); // replaces renderWeekView();
   } else if (currentView === 'day') {
-    elPeriod.textContent = currentDate.toLocaleDateString('default', {
-      weekday: 'long', month: 'long', day: 'numeric',
-    });
     renderDayView();
   } else if (currentView === 'review') {
-    const count = reviewCount();
-    elPeriod.textContent = count > 0 ? `${count} day${count===1?'':'s'} recorded` : 'Review';
     renderReviewView();
   }
 }
@@ -1249,6 +1242,8 @@ function mountWeekSwipe(fromAllDayHeight = null) {
     : Promise.resolve();
   scheduleNeighbourBuild(flipped);
 
+  fitWeekScrollToQuickBar(); // a re-render while quick-adding keeps the bar's edge
+
   bindWeekSwipeGestures(frame);
 }
 
@@ -1294,7 +1289,7 @@ function finishWeekChange(direction) {
   const fromHeight = displayedAllDayHeight(weekStrips.alldayRow);
 
   currentDate = addDays(currentDate, 7 * direction);
-  elPeriod.textContent = weekRangeLabel(currentDate);
+  updatePeriodLabel();
 
   // Swap only the week that fell off for a cheap placeholder. Slots that
   // stay are not detached: re-inserting them would throw away their layout
@@ -2366,12 +2361,7 @@ function startQuickAdd(col, startDate) {
   updateQuickBar();
 
   elQuickBar.classList.add('open');
-
-  const bottomOffset  = parseFloat(elQuickBar.style.bottom) || 0;
-  const quickBarTop   = window.innerHeight - bottomOffset - elQuickBar.offsetHeight;
-  const scrollTop     = weekScrollEl.getBoundingClientRect().top;
-
-  weekScrollEl.style.maxHeight = `${quickBarTop - scrollTop}px`;
+  fitWeekScrollToQuickBar();
 
   elQuickTitle.value = '';
   elQuickTitle.focus({ preventScroll: true });
@@ -2917,13 +2907,34 @@ function closeQuickAdd() {
     draftOutlineEl = null;
   }
 
-  if (weekScrollEl) {
-    weekScrollEl.style.maxHeight = '';
-  }
-
   elQuickTitle.value = '';
   elQuickBar.style.bottom = '0px';
   elQuickBar.classList.remove('open');
+  fitWeekScrollToQuickBar(); // closed: back to the natural height
+}
+
+/**
+ * While the quick-add bar is open, ends the week's scroll pane at the bar's
+ * top edge so the hours behind it stay reachable. Otherwise the pane keeps
+ * its natural height (no cap at all).
+ *
+ * Called whenever the bar opens, moves (keyboard, window resize) or closes,
+ * and when a new scroll pane is mounted. The bar is only translated away
+ * when closed, so its layout height is always there: measuring it without
+ * checking .open is what used to cap the pane on every window resize.
+ */
+function fitWeekScrollToQuickBar() {
+  if (!weekScrollEl) return;
+
+  if (!elQuickBar.classList.contains('open')) {
+    weekScrollEl.style.maxHeight = '';
+    return;
+  }
+
+  const bottomOffset = parseFloat(elQuickBar.style.bottom) || 0;
+  const quickBarTop  = window.innerHeight - bottomOffset - elQuickBar.offsetHeight;
+  const height       = quickBarTop - weekScrollEl.getBoundingClientRect().top;
+  if (height > 50) weekScrollEl.style.maxHeight = `${height}px`; // keep a usable pane on tiny screens
 }
 
 function handleQuickSave() {
@@ -4003,6 +4014,80 @@ function weekRangeLabel(date) {
   return `${monday.toLocaleDateString('default', fmt)} - ${sunday.toLocaleDateString('default', fmt)}, ${sunday.getFullYear()}`;
 }
 
+// --- Header period title ------------------------------------
+//
+// Every view gets the same two-part title: a main part and a quieter
+// secondary part on the same line ("January" + "2027", "Review" + "12 days").
+// The full, unambiguous text goes to the tooltip and to screen readers.
+
+function periodParts(view, date) {
+  const loc = 'default';
+  const monthLong  = d => d.toLocaleDateString(loc, { month: 'long' });
+  const monthShort = d => d.toLocaleDateString(loc, { month: 'short' });
+
+  if (view === 'month') {
+    const full = date.toLocaleDateString(loc, { month: 'long', year: 'numeric' });
+    return { main: monthLong(date), sub: String(date.getFullYear()), full };
+  }
+
+  if (view === 'week') {
+    const monday = startOfWeek(date);
+    const sunday = addDays(monday, 6);
+    const sameMonth = monday.getMonth() === sunday.getMonth();
+    const y1 = monday.getFullYear(), y2 = sunday.getFullYear();
+    return {
+      main: sameMonth ? monthLong(monday) : `${monthShort(monday)} – ${monthShort(sunday)}`,
+      sub:  y1 === y2 ? String(y2) : `${y1} – ${String(y2).slice(-2)}`,
+      full: weekRangeLabel(date),
+    };
+  }
+
+  if (view === 'day') {
+    const main = date.toLocaleDateString(loc, { weekday: 'long', month: 'long', day: 'numeric' });
+    return { main, sub: String(date.getFullYear()), full: `${main}, ${date.getFullYear()}` };
+  }
+
+  // review
+  const count = reviewCount();
+  const sub = count > 0 ? `${count} day${count === 1 ? '' : 's'}` : '';
+  return { main: 'Review', sub, full: count > 0 ? `Review, ${sub} recorded` : 'Review' };
+}
+
+/** Writes the header title for the current view and date. */
+function updatePeriodLabel() {
+  const { main, sub, full } = periodParts(currentView, currentDate);
+
+  const mainEl = document.createElement('span');
+  mainEl.className = 'period-main';
+  mainEl.textContent = main;
+  const parts = [mainEl];
+  if (sub) {
+    const subEl = document.createElement('span');
+    subEl.className = 'period-sub';
+    subEl.textContent = sub;
+    parts.push(subEl);
+  }
+  elPeriod.replaceChildren(...parts);
+  elPeriod.title = full;
+  elPeriod.setAttribute('aria-label', full);
+
+  updateTodayButton();
+}
+
+/** Marks "Today" (coral dot) while today is not inside the shown period. */
+function updateTodayButton() {
+  const today = new Date();
+  let showing = true;
+  if (currentView === 'month') {
+    showing = today.getFullYear() === currentDate.getFullYear() && today.getMonth() === currentDate.getMonth();
+  } else if (currentView === 'week') {
+    showing = isSameDay(startOfWeek(today), startOfWeek(currentDate));
+  } else if (currentView === 'day') {
+    showing = isSameDay(today, currentDate);
+  }
+  $('btn-today').classList.toggle('is-away', !showing);
+}
+
 function formError(element) {
     element.focus();
     element.style.borderColor = 'var(--color-danger)';
@@ -4296,6 +4381,7 @@ function cancelAllDayFlip(row) {
  * periodic sweep to refresh styling
  */
 function refreshTimeSensitiveUI() {
+  updateTodayButton(); // the shown period may stop containing today at midnight
   if (currentView !== 'week' && currentView !== 'day') return;
 
   const todayKey = toDateInputValue(new Date());
