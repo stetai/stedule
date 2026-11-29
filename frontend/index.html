@@ -49,37 +49,48 @@
     HEADER
     ------------------------------------------------------- -->
   <header class="app-header">
-    <div class="header-left">
-      <img src="../images/logoStedule01.2.png" alt="Stedule Logo" style="width:24px;height:24px;">
-      <!--<h1 class="app-title">Stedule</h1>-->
-      <button id="btn-today" class="btn btn-ghost">Today</button>
-      <div class="nav-arrows">
-        <button id="btn-prev" class="btn btn-icon" aria-label="Previous period">&#8249;</button>
-        <button id="btn-next" class="btn btn-icon" aria-label="Next period">&#8250;</button>
+
+    <img class="hdr-logo" src="../images/logoStedule01.2.png" alt="Stedule" width="24" height="24">
+
+    <!-- Period title: filled by setPeriodLabel() in app.js -->
+    <h1 id="current-period" class="period-label" aria-live="polite">Hmmm...</h1>
+
+    <div class="hdr-controls">
+      <!-- Paging: one well, three segments -->
+      <div class="seg hdr-nav" role="group" aria-label="Navigate">
+        <button id="btn-prev" class="seg-btn seg-icon" aria-label="Previous period" title="Previous">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button id="btn-today" class="seg-btn hdr-today" title="Go to today">Today</button>
+        <button id="btn-next" class="seg-btn seg-icon" aria-label="Next period" title="Next">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
       </div>
-      <span id="current-period" class="period-label">Hmmm...</span>
+
+      <!-- View switcher: equal segments, a thumb slides to the active one -->
+      <div class="seg seg-views view-switcher" id="view-switcher" role="group" aria-label="View" style="--seg-count: 3; --seg-index: 1">
+        <button class="seg-btn btn-view" data-view="month" aria-pressed="false">Month</button>
+        <button class="seg-btn btn-view active" data-view="week" aria-pressed="true">Week</button>
+        <!--<button class="seg-btn btn-view" data-view="day" aria-pressed="false">Day</button>-->
+        <button class="seg-btn btn-view" data-view="review" aria-pressed="false">Review</button>
+      </div>
     </div>
 
-    <div class="header-right">
-      <div class="view-switcher" id="view-switcher">
-        <button class="btn btn-view" data-view="month">Month</button>
-        <button class="btn btn-view active" data-view="week">Week</button>
-        <!--<button class="btn btn-view" data-view="day">Day</button>-->
-        <button class="btn btn-view" data-view="review">Review</button>
-      </div>
-
-      <button id="btn-settings" class="btn btn-ghost">
-        Settings
-      </button>
-
-      <button id="btn-open" class="btn btn-primary">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-          <polyline points="14 2 14 8 20 8"/>
+    <div class="hdr-actions">
+      <button id="btn-open" class="hdr-icon-btn" aria-label="Open .ics file" title="Open .ics file">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2"/>
+          <path d="M3 18l2.4-6.2A2 2 0 0 1 7.3 10.5H21l-2.6 6.8a2 2 0 0 1-1.9 1.2H4.5A1.5 1.5 0 0 1 3 18z"/>
         </svg>
-        <!--Open .ics file-->
+      </button>
+      <button id="btn-settings" class="hdr-icon-btn" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/>
+          <circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>
+        </svg>
       </button>
     </div>
+
   </header>
 
   <!-- --------------------------------------------------------

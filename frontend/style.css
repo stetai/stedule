@@ -15,10 +15,12 @@
   --color-accent-soft: #eef1ff;
   --color-today:       #f5a623;
   --color-today-bg:    #fff8ed;
-  --color-danger:      #e53935;*/
+  --color-danger:      #e53935;
+  --color-surface-2:   #efebe6;*/
 
   --color-bg:          #1a1614;   /* warm charcoal background */
   --color-surface:     #241f1c;   /* cards, header, modal surfaces */
+  --color-surface-2:   #322b27;   /* raised controls: active segment, hover */
   --color-border:      #3a322d;   /* subtle warm borders */
   --color-text:        #f2ece8;   /* slightly warm white */
   --color-text-muted:  #a79b94;   /* desaturated warm grey */
@@ -57,8 +59,11 @@
   --radius-sm:  4px;
   --radius-md:  8px;
   --radius-lg:  12px;
-  --header-h:   60px;
   --status-h:   28px;
+
+  /* Controls (header) */
+  --control-h:  32px;   /* every header control shares this height */
+  --control-r:  var(--radius-md);
 
   /* Shadows light mode*
   --shadow-sm: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
@@ -119,51 +124,238 @@ select {
 
 /* ============================================================
    HEADER
+   One row on wide screens:
+     [logo] [period title ............] [‹ Today ›] [Month|Week|Review] [open][settings]
+   Two rows below 720px:
+     [logo] [period title ............] [open][settings]
+     [‹ Today ›] [Month | Week | Review ......................]
+   All controls share one height, one radius and one "well + raised
+   segment" language, so they read as one toolbar.
 ============================================================ */
 
 .app-header {
-  min-height: var(--header-h);
-  padding: var(--space-md);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "logo period controls actions";
+  align-items: center;
+  column-gap: var(--space-md);
+  row-gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  padding-left:  max(var(--space-md), env(safe-area-inset-left));
+  padding-right: max(var(--space-md), env(safe-area-inset-right));
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: var(--space-lg);
   flex-shrink: 0; /* Prevents header from shrinking when content grows */
-  gap: var(--space-md);
 }
 
-.header-left,
-.header-right {
+.hdr-logo {
+  grid-area: logo;
+  width: 24px;
+  height: 24px;
+  display: block;
+}
+
+/* -- Period title ----------------------------------------------- */
+
+.period-label {
+  grid-area: period;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4em;
+  font-size: clamp(1.05rem, 0.85rem + 0.6vw, 1.3rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-optical-sizing: auto;  /* Bricolage's display cut at larger sizes */
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--color-text);
+}
+
+.period-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Year / count: same line, quieter */
+.period-sub {
+  flex-shrink: 0;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+/* -- Control groups --------------------------------------------- */
+
+.hdr-controls {
+  grid-area: controls;
+  display: flex;
   align-items: center;
   gap: var(--space-sm);
 }
 
-.header-right {
-  flex-wrap: wrap;
-}
-
-.app-title {
-  font-size: 1.2rem;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  margin-right: var(--space-sm);
-}
-
-.period-label {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--color-text);
-  min-width: 160px; /* prevents layout shift as month name changes length */
-}
-
-.nav-arrows {
+.hdr-actions {
+  grid-area: actions;
   display: flex;
+  align-items: center;
   gap: 2px;
+}
+
+/* -- Segmented control: an inset well holding segment buttons --- */
+
+.seg {
+  --seg-pad: 2px;
+  position: relative;
+  display: flex;
+  height: var(--control-h);
+  padding: var(--seg-pad);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--control-r);
+}
+
+.seg-btn {
+  position: relative;  /* above the thumb */
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: calc(var(--control-r) - var(--seg-pad) - 1px); /* concentric with the well */
+  background: transparent;
+  color: var(--color-text-muted);
+  font: 500 0.8125rem/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s, background 0.15s;
+}
+
+.seg-btn:hover { color: var(--color-text); }
+.seg-btn:active { opacity: 0.8; }
+
+.seg-btn:focus-visible,
+.hdr-icon-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.seg-icon { padding: 0 var(--space-sm); }
+
+.seg-btn svg,
+.hdr-icon-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Paging buttons only light up on hover; the well already groups them */
+.hdr-nav .seg-btn:hover { background: var(--color-surface-2); }
+
+/* "Today" carries a coral dot (the app's today colour) while today is
+   not on screen, so it doubles as a "you've wandered off" hint. */
+.hdr-today::before {
+  content: "";
+  position: absolute;            /* sits in the padding: no layout shift */
+  left: 6px;
+  top: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-today);
+  transform: scale(0);
+  transition: transform 0.2s;
+}
+
+.hdr-today.is-away { color: var(--color-text); }
+.hdr-today.is-away::before { transform: scale(1); }
+
+/* View switcher: equal-width segments and one thumb that slides to the
+   active one (--seg-index is set by switchView()). */
+.seg-views {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.seg-views::before {
+  content: "";
+  position: absolute;
+  top: var(--seg-pad);
+  bottom: var(--seg-pad);
+  left: var(--seg-pad);
+  width: calc((100% - 2 * var(--seg-pad)) / var(--seg-count, 3));
+  transform: translateX(calc(var(--seg-index, 0) * 100%));
+  border-radius: calc(var(--control-r) - var(--seg-pad) - 1px);
+  background: var(--color-surface-2);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.22s cubic-bezier(.2, .8, .2, 1);
+}
+
+.seg-views .btn-view.active {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* -- Icon buttons (open, settings) ------------------------------ */
+
+.hdr-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--control-r);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.hdr-icon-btn:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.hdr-icon-btn:active { opacity: 0.8; }
+
+/* -- Touch screens: larger targets ------------------------------ */
+
+@media (pointer: coarse) {
+  :root { --control-h: 36px; }
+}
+
+/* -- Narrow: two rows ------------------------------------------- */
+
+@media (max-width: 719px) {
+  .app-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "logo     period   actions"
+      "controls controls controls";
+    column-gap: var(--space-sm);
+  }
+
+  .seg-views { flex: 1; }   /* fills the rest of the second row */
+}
+
+/* Very narrow phones: tighter segments so "Review" still fits.
+   "Today" keeps its padding: the coral dot lives in it. */
+@media (max-width: 359px) {
+  .seg-btn:not(.hdr-today) { padding: 0 var(--space-sm); }
+  .seg-icon { padding: 0 6px; }
+  .hdr-today { padding: 0 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seg-views::before,
+  .hdr-today::before { transition: none; }
 }
 
 /* ============================================================
@@ -208,31 +400,6 @@ select {
   font-size: 1.1rem;
   line-height: 1;
   border-color: var(--color-border);
-}
-
-/* View switcher — pill style */
-.view-switcher {
-  display: flex;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden; /* clips children to the rounded corners */
-}
-
-.btn-view {
-  border: none;
-  border-radius: 0;
-  padding: 5px 14px;
-  font-size: 0.8rem;
-}
-
-.btn-view + .btn-view {
-  border-left: 1px solid var(--color-border);
-}
-
-.btn-view.active {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  font-weight: 600;
 }
 
 /* radio button */

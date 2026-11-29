@@ -1,13 +1,13 @@
 /**
  * app.js — UI Controller
  */
-
+ 
 // -- imports -------------------------------------------------
  
 const v = new URL(import.meta.url).search;
-
+ 
 const _isTauri = !!window.__TAURI__?.core;
-
+ 
 import {
   getLocalSetting,
   getSetting,
@@ -17,7 +17,7 @@ import {
   setPersistentSetting,
   setSetting
 } from './settings.js';
-
+ 
 import {
   getFileName,
   getFilePath,
@@ -43,7 +43,7 @@ import {
   writeFile,
   writeReview
 } from './storage.js';
-
+ 
 import {
   AVERAGE_WINDOW_DAYS,
   AXES,
@@ -69,7 +69,7 @@ import {
   setReview,
   setVisibleAxes
 } from './review.js';
-
+ 
 import {
   addDays,
   addTime,
@@ -89,20 +89,20 @@ import {
   startOfWeek,
   toDateInputValue, toTimeInputValue
 } from './calendar.js';
-
+ 
 // ============================================================
 // APPLICATION STATE
 // ============================================================
-
+ 
 let _settingChanged=false;        // Track whether settings have been changed since opening them
-
+ 
 let events         = [];          // All parsed event objects
 let currentDate    = new Date();  // The date the calendar is currently showing
 let currentView    = 'week';      // 'month' | 'week' | 'day' (week/day = future work)
 let editingId      = null;        // ID of the event currently in the modal, or null
-
+ 
 let editingOriginalDate = null;   // (YYYY-MM-DD) which occurrence of a recurring event to edit
-
+ 
 // event draft
 let draftEvent     = null;        // Event that is being worked on in quickadd
 let draftOutlineEl = null;        // Outline of quickadd
@@ -117,26 +117,26 @@ let draftColumn    = null;        // Column of event draft
 let resizing       = false;       // Currently resizing event draft?
 let startY         = 0;           //|Default values for quickadd outline
 let startHeight    = 0;           //|
-
+ 
 // dragging an existing (already-saved) event chip
 let chipDrag = null;
 let suppressNextClick = false; // swallow the ghost click after a non-moving long-press
 let suppressClickTimer = null;  // fail-safe so the flag can never outlive the gesture
-
+ 
 const LONG_PRESS_MS       = 500;  // touch: hold time before a drag starts
 const DRAG_MOVE_PX        = 6;    // mouse: movement before pointerdown counts as a drag
 const LONG_PRESS_PX       = 10;   // touch: movement that cancels a pending long-press (=scroll)
 const DIM_SPEED_PX_PER_MS = 1.3;  // ripple speed for the dim/un-dim wave
 const DIM_TRANSITION_MS   = 220;  // must match .week-event.dim-transition in style.css
-
+ 
 //future dynamic access
 let _weekDayNum    = 7;
 let _firstWeekday  = 0; //0 = "Mon", 1 = "Tue", etc
 let _seqcDayNum    = 1;
-
+ 
 // UI 
 let _savedScrollTop= null;
-
+ 
 // Categories
 const DEFAULT_EVENT_COLOR = '#A80808';
  
@@ -153,13 +153,13 @@ const CATEGORIES = {
   career:      { label: 'Career',      color: '#176399',  dismissed: false },
   dismissed:   { label: 'Dismissed',   color: null,         dismissed: true  },
 };
-
+ 
 // ============================================================
 // DOM REFERENCES
 // ============================================================
-
+ 
 const $ = id => document.getElementById(id); // tiny shorthand
-
+ 
 const elGrid       = $('calendar-grid');
 const elPeriod     = $('current-period');
 const elStatus     = $('status-bar');
@@ -178,11 +178,11 @@ const elRepeat     = $('event-repeat');
 const elDesc       = $('event-description');
 const elColor      = $('event-color');
 const elDeleteBtn  = $('modal-delete');
-
+ 
 const elSettingsOverlay  = $('settings-overlay');
 const elSettingsClose    = $('settings-modal-close');
 const elSettingsPathText = $('setting-settings-path');
-
+ 
 const elRepeatIntervalGroup = $('repeat-interval-group');
 const elRepeatEndGroup = $('repeat-end-group');
 const elRepeatInterval = $('repeat-interval');
@@ -190,100 +190,100 @@ const elRepeatEndType  = $('repeat-end-type');
 const elRepeatCount    = $('repeat-count');
 const elRepeatUntil    = $('repeat-until');
 const elRepeatWeekdays = $('repeat-weekdays');
-
+ 
 const elQuickBar   = $('quick-add-bar');
 const elQuickTitle = $('quick-add-title');
 const elQuickTime  = $('quick-add-time');
 const elQuickOpen  = $('quick-add-open');
 const elQuickSave  = $('quick-add-save');
-
+ 
 const elDragDropZone   = $('drag-drop-zone');
 const elDragCancelZone = $('drag-cancel-zone');
-
+ 
 const elScopeOverlay = $('scope-overlay');
 const elScopeDesc    = $('scope-description');
-
+ 
 const elReviewOverlay = $('review-overlay');
 const elReviewTitle   = $('review-modal-title');
 const elReviewSliders = $('review-sliders');
 const elReviewSwatch  = $('review-preview-swatch');
 const elReviewHint    = $('review-preview-hint');
 const elReviewDelete  = $('review-delete');
-
+ 
 const elErrorOverlay   = $('error-overlay');
 const elErrorMessage   = $('error-message');
 const elConfirmOverlay = $('confirm-overlay');
 const elConfirmMessage = $('confirm-message');
-
+ 
 // ============================================================
 // INITIALIZATION
 // ============================================================
-
+ 
 if (window.__TAURI__) {
     const { invoke } = window.__TAURI__.core;
     invoke('request_battery_optimisation_exemption').catch(console.error);
 }
-
+ 
 document.addEventListener('DOMContentLoaded', init);
-
+ 
 async function init() {
   setBackupStartHook(() => setStatus('Creating backup…', 'saving'));
-
+ 
   $('btn-open').addEventListener('click', handleOpenFile);
   $('btn-settings').addEventListener('click', openSettingsModal);
   $('btn-prev').addEventListener('click', () => navigate(-1));
   $('btn-next').addEventListener('click', () => navigate(+1));
   $('btn-today').addEventListener('click', goToToday);
-
+ 
   $('view-switcher').addEventListener('click', (e) => {
     const btn = e.target.closest('.btn-view');
     if (!btn) return; // clicked the container, not a button
     switchView(btn.dataset.view);
   });
-
+ 
   // Settings
   $('settings-cancel').addEventListener('click', confirmCloseSettings)
-
+ 
   $('settings-save').addEventListener('click', handleSaveSettings);
-
+ 
   $('setting-settings-add').addEventListener('click', async () => {
     await handleOpenSettings();
   });
-
+ 
   $('setting-files-add').addEventListener('click', async () => {
     await handleOpenFile();
   });
-
+ 
   $('setting-folder-add').addEventListener('click', handleChooseFolder);
   $('setting-review-add').addEventListener('click', handleOpenReviewFile);
-
+ 
   $('setting-review-prompt').addEventListener('change', (e) => {
     setSetting('review', { ...(getSetting('review') ?? {}), promptOnLaunch: e.target.checked });
     saveLocalSetting('reviewPromptOnLaunch', e.target.checked);
     _settingChanged = true;
   });
-
+ 
   // Review modal
   buildReviewSliders();
   $('review-cancel').addEventListener('click', closeReviewModal);
   $('review-close').addEventListener('click',  closeReviewModal);
   $('review-save').addEventListener('click',   handleReviewSave);
   $('review-delete').addEventListener('click', handleReviewDelete);
-
+ 
   elReviewOverlay.addEventListener('click', (e) => {
     if (e.target === elReviewOverlay) closeReviewModal();
     e.stopPropagation();
   });
-
+ 
   // Add Event
   document.addEventListener('click', (e) => {
     if (e.target.closest('.week-day-col')) return;
     if (e.target.closest('.quick-add-bar')) return;
     if (e.target.closest('.week-event-outline')) return;
-
+ 
     closeQuickAdd();
   });
-
+ 
   $('quick-add-open').addEventListener('click', (e) => {
     if (e.target.closest('.week-event-resize')) return;
     e.stopPropagation();
@@ -292,31 +292,31 @@ async function init() {
   });
   
   $('quick-add-save').addEventListener('click', handleQuickSave);
-
+ 
   elQuickTitle.addEventListener('input', () => {
     if (!draftEvent) return;
     draftEvent.title = elQuickTitle.value;
   });
-
+ 
   elQuickTitle.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleQuickSave();
     }
   });
-
+ 
   // move quick add along with keyboard
   if (window.visualViewport) {
     const updateQuickBarOffset = () => {
-
+ 
       const vv = window.visualViewport;
       const offset = window.innerHeight - (vv.height + vv.offsetTop);
-
+ 
       updateModalKeyboardLayout(offset);
-
+ 
       if (elSettingsOverlay.classList.contains('open')) return;
       if (elOverlay.classList.contains('open')) return;
-
+ 
       const safePx = Math.min(offset, window.innerHeight * 0.5);
       elQuickBar.style.bottom = `${safePx}px`;
 
@@ -324,69 +324,69 @@ async function init() {
       // resizes, which must not cap the pane.
       fitWeekScrollToQuickBar();
     };
-
+ 
     window.visualViewport.addEventListener('resize', updateQuickBarOffset);
     window.visualViewport.addEventListener('scroll', updateQuickBarOffset);
-
+ 
     updateQuickBarOffset();
   }
-
+ 
   // Modal buttons
   $('modal-cancel').addEventListener('click', closeModal);
   $('modal-close').addEventListener('click',  closeModal);
   $('modal-save').addEventListener('click',   handleModalSave);
   $('modal-delete').addEventListener('click', handleModalDelete);
-
+ 
   // Scope dialog buttons
   $('scope-cancel').addEventListener('click', closeScopeDialog);
   $('scope-this').addEventListener('click',   () => commitRecurrenceSave('this'));
   $('scope-all').addEventListener('click',    () => commitRecurrenceSave('all'));
-
+ 
   // Error/confirm dialog buttons
   $('error-ok').addEventListener('click', closeError);
   $('confirm-cancel').addEventListener('click', () => resolveConfirm(false));
   $('confirm-ok').addEventListener('click',     () => resolveConfirm(true));
-
+ 
   // Close modal when clicking the dark overlay (outside the modal box)
   elOverlay.addEventListener('click', (e) => {
     if (e.target === elOverlay) closeModal(); 
     // only if the overlay itself was clicked
     e.stopPropagation();
   });
-
+ 
   elOverlay.addEventListener('scroll', (e) => {
     e.stopPropagation();
   })
-
+ 
   // Keyboard: Escape closes the modal.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeModal();
       if (elReviewOverlay.classList.contains('open')) closeReviewModal();
     }
-
+ 
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (currentView !== 'week') return;
-
+ 
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return; // typing, date pickers
     if (elOverlay.classList.contains('open') || elSettingsOverlay.classList.contains('open')) return;
     if (elReviewOverlay.classList.contains('open')) return;
-
+ 
     e.preventDefault();
     navigate(e.key === 'ArrowRight' ? +1 : -1);
   });
-
+ 
   elTitle.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleModalSave();
     }
   });
-
+ 
   elStartDate.addEventListener('change', shiftEndWithStart);
   elStartTime.addEventListener('change', shiftEndWithStart);
-
+ 
   // reset remembered duration on manual change
   elEndTime.addEventListener('change', () => {
     _modalDuration = null; 
@@ -394,25 +394,25 @@ async function init() {
   elEndDate.addEventListener('change', () => {
     _modalDuration = null;
   });
-
+ 
   // all-day
   elAllDay.addEventListener('change', onAllDayToggle);
-
+ 
   // categories
   populateCategoryOptions();
   elCategory.addEventListener('change', updateCategoryUI);
-
+ 
   // recurrence
   elRepeat.addEventListener('change', updateRepeatUI);
   elRepeatEndType.addEventListener('change', updateRepeatUI);
-
+ 
   //reload all notificatins on app open
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && events.length > 0) {
       refreshNotifs(events);
     }
   });
-
+ 
   renderCalendar();
   renderWeekdayHeader(_firstWeekday);
   if (_isTauri) {
@@ -424,7 +424,7 @@ async function init() {
         setStatus('Saved file unavailable. Please re-open manually.', 'error');
       }
     }
-
+ 
     const icsPath = getSetting('icsPath') ?? await getLocalSetting('icsPath');
     if (icsPath) {
       try {
@@ -452,27 +452,27 @@ async function init() {
       console.warn('Could not restore calendar handle:', err);
     }
   }
-
+ 
   await restoreReviewDisplay();
   await restoreReviewStorage();
   await loadReviewData();
   await maybePromptYesterday();
-
+ 
   if (_statusIdle) showIdleStatus();   // nothing to report: show which file is open
-
+ 
   updateNowIndicator();
   setInterval(updateNowIndicator, 5 * 1000);
   setInterval(refreshTimeSensitiveUI, 5 * 1000);
 }
-
+ 
 // ------------------------------------------------------------
 // Settings
 // ------------------------------------------------------------
-
+ 
 async function handleOpenSettings() {
   try {
     let settingsPath;
-
+ 
     if (_isTauri) {
       settingsPath = await openSettingsFile();
       if(!settingsPath) return;
@@ -480,56 +480,56 @@ async function handleOpenSettings() {
       setStatus('Settings file sync is only available in the app.', 'error');
       return;
     }
-
+ 
     await loadSyncedSettings(settingsPath);          
     await saveLocalSetting('settingsPath', settingsPath); // persist path locally
-
+ 
     _updateSettingsPathDisplay(settingsPath);
     setStatus("Loaded settings", 'saved');
-
+ 
   } catch (err) {
     if (err.name === 'AbortError') return;
     setStatus(`Error opening settings: ${err?.message ?? String(err)}`, 'error');
   }
 }
-
+ 
 async function openSettingsModal() {
   _settingChanged = false;
-
+ 
   // load current settings
   // settings
   const settingsPath = _isTauri ? await getLocalSetting('settingsPath') : null;
   _updateSettingsPathDisplay(settingsPath);
-
+ 
   // files
   _updatePathDisplay($('setting-folder-path'), getFolderName());
   _updatePathDisplay($('setting-review-path'),
     hasReviewFile() ? getReviewLocation() : 'Not set — reviews stay in memory only.');
-
+ 
   $('setting-review-prompt').checked =
     (getSetting('review')?.promptOnLaunch ?? await getLocalSetting('reviewPromptOnLaunch')) !== false;
-
+ 
   // categories
-
+ 
   // theme
   const theme = getSetting('theme');
   const radio = document.querySelector(`input[name="theme"][value="${theme}"]`);
   if (radio) radio.checked = true;
-
+ 
   // notifications
   
   elSettingsOverlay.classList.add('open');
   elSettingsOverlay.setAttribute('aria-hidden', 'false');
 }
-
+ 
 async function confirmCloseSettings() {
   if (_settingChanged) {
     if (!await showConfirm("You have made changes to your settings. Do you really want to exit without saving them?")) return;
   }
-
+ 
   closeSettings();
 }
-
+ 
 /**
  * Settings "Save". On success the dialog closes; on failure it stays open, so
  * the choices are not lost and the user can retry.
@@ -538,7 +538,7 @@ async function handleSaveSettings() {
   const btn = $('settings-save');
   if (btn.disabled) return;           // a backup can make the save take a while
   const selectedTheme = document.querySelector('input[name="theme"]:checked')?.value;
-
+ 
   if (!_isTauri) {
     // Browser: settings are in-memory only (no sync file)
     if (selectedTheme) setSetting('theme', selectedTheme);
@@ -546,7 +546,7 @@ async function handleSaveSettings() {
     setStatus('Settings saved (in-memory only).', 'saved');
     return;
   }
-
+ 
   btn.disabled = true;
   try {
     const settingsPath = await getLocalSetting('settingsPath');
@@ -554,7 +554,7 @@ async function handleSaveSettings() {
       showError('No settings file loaded. Open a settings .json file here first.');
       return;                         // nothing was saved, so claim nothing
     }
-
+ 
     if (selectedTheme) setSetting('theme', selectedTheme);
     await saveSyncedSettings(settingsPath);
     closeSettings();
@@ -568,7 +568,7 @@ async function handleSaveSettings() {
     btn.disabled = false;
   }
 }
-
+ 
 async function closeSettings() {
   if (document.activeElement && elSettingsOverlay.contains(document.activeElement)) {
     document.activeElement.blur();
@@ -576,46 +576,46 @@ async function closeSettings() {
   
   elSettingsOverlay.classList.remove('open');
   elSettingsOverlay.setAttribute('aria-hidden', 'true');
-
+ 
     elQuickBar.style.bottom = '0px';
 }
-
+ 
 // ------------------------------------------------------------
 // FILE HANDLING
 // ------------------------------------------------------------
-
+ 
 async function handleOpenFile() {
   try {
     const raw = await openFile(); //set _fileHandle internally
     events = parseICS(raw);
     renderCalendar();
-
+ 
     if (_isTauri) {
       const path = getFilePath();
       if (path) {
         await saveLocalSetting('icsPath', path);
-
+ 
         const settingsPath = await getLocalSetting('settingsPath');
         setSetting('icsPath', path);
         if (settingsPath) await saveSyncedSettings(settingsPath);
       }
     }
-
+ 
     const saveNote = !isFirefox()  ? '' : ' · Firefox: saves will download a new file';
     setSaveStatus(`Loaded ${getFileName()}: ${events.length} event(s)${saveNote}`);
-
+ 
     refreshNotifs(events);
-
+ 
   } catch (err) {
     // don't show error if it comes from user input
     if (err.name === 'AbortError') return;
     setStatus(`Error opening file: ${err?.message ?? String(err)}`, 'error');
   }
 }
-
+ 
 async function save() {
   if (!hasFileOpen()) return;
-
+ 
   setStatus('Saving…', 'saving');
   try {
     await writeFile(serializeICS(events));
@@ -625,11 +625,11 @@ async function save() {
     setSaveStatus(`Save failed: ${err?.message ?? String(err)}`, 'error');
   }
 }
-
+ 
 // ------------------------------------------------------------
 // NAVIGATION
 // ------------------------------------------------------------
-
+ 
 function goToToday() {
   currentDate = new Date();
   if (currentView === 'review') {
@@ -638,10 +638,10 @@ function goToToday() {
   }
   renderCalendar();
 }
-
+ 
 function switchView(view) {
   currentView = view;
-
+ 
   // Update the active button styles
   const viewBtns = [...document.querySelectorAll('.btn-view')];
   viewBtns.forEach(btn => {
@@ -658,30 +658,30 @@ function switchView(view) {
   const paging = view !== 'review';
   $('btn-prev').style.display = paging ? '' : 'none';
   $('btn-next').style.display = paging ? '' : 'none';
-
+ 
   if (_statusIdle) showIdleStatus();
-
+ 
   renderCalendar();
 }
-
+ 
 // ------------------------------------------------------------
 // RENDERING
 // ------------------------------------------------------------
-
+ 
 function renderCalendar() {
   // Height of the all-day band as it is on screen right now (null unless a
   // week view is mounted), so a re-render can FLIP from it instead of snapping.
   const prevAllDayHeight = displayedAllDayHeight();
-
+ 
   // Clear previous render
   elGrid.innerHTML = '';
-
+ 
   // headers for week/days
   const weekdayHeaders = document.getElementById('weekday-headers');
   weekdayHeaders.style.display = currentView === 'month' ? '' : 'none';
-
+ 
   elGrid.className = `calendar-grid view-${currentView}`;
-
+ 
   // Coming from another view, the now indicator just appears, no fade.
   if (currentView !== 'week') _nowOpacity = null;
 
@@ -697,7 +697,7 @@ function renderCalendar() {
     renderReviewView();
   }
 }
-
+ 
 function renderWeekdayHeader(startDay = 0) { //0 = Mon, 1 = Tue, ... //todo: make flexible
   let days;
   if (startDay === 0) {
@@ -705,9 +705,9 @@ function renderWeekdayHeader(startDay = 0) { //0 = Mon, 1 = Tue, ... //todo: mak
   } else {
     days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   }
-
+ 
   elWeekdays.innerHTML = '';
-
+ 
   for (const d of days) {
     const el = document.createElement('div');
     el.className = 'weekday-label';
@@ -715,25 +715,25 @@ function renderWeekdayHeader(startDay = 0) { //0 = Mon, 1 = Tue, ... //todo: mak
     elWeekdays.appendChild(el);
   }
 }
-
+ 
 // --- Month view ---
-
+ 
 function renderMonthView() {
   const year  = currentDate.getFullYear();
   const month = currentDate.getMonth(); // 0=Jan … 11=Dec
-
+ 
   const firstDay = new Date(year, month, 1);
   const lastDay  = new Date(year, month + 1, 0);
-
+ 
   // Fill leading empty cells so day 1 falls on the correct column
   const weekday = getAdjWeekday(firstDay);
-
+ 
   for (let i = 0; i < weekday; i++) {
     const empty = document.createElement('div');
     empty.className = 'day-cell empty';
     elGrid.appendChild(empty);
   }
-
+ 
   for (let d = 1; d <= lastDay.getDate(); d++) {
     const date      = new Date(year, month, d);
     const dayEvents = eventsOnDay(events, date);
@@ -741,15 +741,15 @@ function renderMonthView() {
     elGrid.appendChild(createDayCell(date, displayEv));
   }
 }
-
+ 
 // --- Week view ---
-
+ 
 const HOUR_H = 32; // pixels per hour. Must match --hour-h in style.css
 const CHIP_PADDING = 2;
 const OVERLAY_HEADER_PX  = 30;          // (~title + time line)
 const OVERLAY_INSET_PCT  = 10;          // % of the host's width left visible behind guest
 const ONE_HOUR_MS        = 60 * 60 * 1000;
-
+ 
 /*
  * Layout of the week view
  *
@@ -766,19 +766,19 @@ const ONE_HOUR_MS        = 60 * 60 * 1000;
  * the bubble included. A single scroller holds the hours of all three
  * weeks, so neighbours can never show different hours than the gutter.
  */
-
+ 
 let weekStrips = null; // { frame, alldayRow, gutter, header, allday, body, num } of the mounted week view
-
+ 
 /** The tracks holding a pane's three slots, keyed like buildWeekPane()'s result. */
 function paneTracks() {
   return [['header', weekStrips.header], ['allday', weekStrips.allday], ['days', weekStrips.body]];
 }
-
+ 
 /** Every track that slides, the week-number track included. */
 function allTracks() {
   return [weekStrips.header, weekStrips.allday, weekStrips.body, weekStrips.num];
 }
-
+ 
 /**
  * Shifts every track by `shift` weeks: 0 shows the current week, +1 the
  * next one, -1 the previous one; fractions are a drag in progress.
@@ -789,7 +789,7 @@ function setTrackShift(shift) {
   const t = `translateX(${(-1 - shift) * 100 / 3}%)`;
   for (const track of allTracks()) track.style.transform = t;
 }
-
+ 
 /** 'dragging' (1:1, no transition), 'settling' (animated) or null (at rest). */
 function setTrackMode(mode) {
   for (const track of allTracks()) {
@@ -797,14 +797,14 @@ function setTrackMode(mode) {
     track.classList.toggle('settling', mode === 'settling');
   }
 }
-
+ 
 /** Week numbers of the previous, current and next week, in the bubble's track. */
 function updateWeekNumbers() {
   [...weekStrips.num.children].forEach((el, i) => {
     el.textContent = getWeekNumber(startOfWeek(addDays(currentDate, 7 * (i - 1))));
   });
 }
-
+ 
 function buildTimeGutter() {
   const gutter = document.createElement('div');
   gutter.className = 'week-time-gutter';
@@ -816,7 +816,7 @@ function buildTimeGutter() {
   }
   return gutter;
 }
-
+ 
 /**
  * Builds one week as three slots, one per track: its date headers, its
  * all-day lanes and its day columns. None of them has a gutter.
@@ -825,17 +825,17 @@ function buildTimeGutter() {
 function buildWeekPane(baseDate) {
   elGrid.classList.remove('view-day');
   elGrid.classList.add('view-week');
-
+ 
   const monday = startOfWeek(baseDate);
-
+ 
   // -- Date headers ---
   const header = document.createElement('div');
   header.className = 'week-header-days';
-
+ 
   for (let i = 0; i < _weekDayNum; i++) {
     const day = new Date(monday);
     day.setDate(day.getDate() + i);
-
+ 
     const hdr = document.createElement('div');
     hdr.className = 'week-day-header' + (isToday(day) ? ' today' : '');
     hdr.dataset.date = toDateInputValue(day);
@@ -843,12 +843,12 @@ function buildWeekPane(baseDate) {
       e.stopPropagation();
       openNewEventModal(day, '', day, true);
     });
-
+ 
     const name = document.createElement('span');
     name.className = 'wdh-name';
     //display weekday names in local format
     name.textContent = day.toLocaleDateString('default', { weekday: 'short'});
-
+ 
     const num = document.createElement('span');
     num.className = 'wdh-num';
     num.textContent = day.getDate();
@@ -857,12 +857,12 @@ function buildWeekPane(baseDate) {
     hdr.appendChild(num);
     header.appendChild(hdr);
   }
-
+ 
   // -- All-day lanes ---
   const allday = renderAllDayDays(monday, _weekDayNum); // sets dataset.naturalHeight
-
+ 
   // -- Day columns ---
-
+ 
   const daysWrap = document.createElement('div');
   daysWrap.className = 'week-days';
   const chipsToCheck = [];
@@ -875,7 +875,7 @@ function buildWeekPane(baseDate) {
     const col = document.createElement('div');
     col.className = 'week-day-col' + (isToday(day) ? ' today' : '');
     col.dataset.date = toDateInputValue(day); // lets refreshTimeSensitiveUI() re-check "today" later
-
+ 
     // -- Hour grid lines (Purely visual) --------------------------------
     for (let h = 0; h < 24; h++) {
       const row = document.createElement('div');
@@ -891,7 +891,7 @@ function buildWeekPane(baseDate) {
     // For each event, calculate top and height in pixels from the
     // fractional hour values of start/end time.
     const laidOut = layoutDayEvents(dayEvents);
-
+ 
     for (const item of laidOut) {
       const ev = item.event;
       
@@ -902,9 +902,9 @@ function buildWeekPane(baseDate) {
       if (isSameDay(ev.start, day)) {
         startH = ev.start.getHours() + ev.start.getMinutes() / 60; 
       }
-
+ 
       const endDate  = ev.end ?? new Date(ev.start.getTime() + 2 * 60 * 60 * 1000); // if unspecified: 2h after start
-
+ 
       let endH = 24;
       if (isSameDay(endDate, day)) {
         endH = endDate.getHours() + endDate.getMinutes() / 60;
@@ -912,57 +912,57 @@ function buildWeekPane(baseDate) {
       if (isSameDay(endDate, addDays(day, 1)) && endDate.getHours() === 0 && endDate.getMinutes() === 0) {
         endH = 23.99;
       } 
-
+ 
       // multi-day?
       const continuesFromPrev = !isSameDay(ev.start, day) && ev.start < day;
       const continuesToNext = endH === 24;
-
+ 
       // Clamp to a minimum visual height so short events are still clickable
       const duration = Math.max(endH - startH, 0.25);
-
+ 
       const left = item.leftPct;
       const width = item.widthPct;
  
       // Chip styling
       const chip = document.createElement('div');
       chip.className = 'week-event';
-
+ 
       if (item.z > 1) chip.classList.add('week-event-overlay');
-
+ 
       if (continuesFromPrev) chip.classList.add('continues-from-prev');
       if (continuesToNext)   chip.classList.add('continues-to-next');
-
+ 
       chip.style.top        = `${startH * HOUR_H}px`;
       chip.style.height     = `${duration * HOUR_H - 1}px`; //1.5px gap at the bottom
       chip.style.left       = `calc(${left}% + 1px)`;
       chip.style.width      = `calc(${width}% - ${CHIP_PADDING}px)`;
       chip.style.zIndex     = item.z;
-
+ 
       chip.dataset.flipKey = ev.masterId ? `${ev.masterId}::${ev.originalDate}` : `id::${ev.id}`;
-
+ 
       const chipStyle = getEventColorStyle(ev);
-
+ 
       // Stash what applyChipTiming() needs so refreshTimeSensitiveUI() can
       // re-evaluate "is this event over now?" later without redoing layout.
       chip.dataset.endTime  = endDate.getTime();
       chip.dataset.dismissed = chipStyle.dismissed ? '1' : '0';
       chip.dataset.baseColor = chipStyle.baseColor;
-
+ 
       applyChipTiming(chip, endDate.getTime(), chipStyle.dismissed, chipStyle.baseColor);
-
+ 
       // Show title + time if there is enough vertical space
       const titleEl = document.createElement('span');
       titleEl.className = 'week-event-title';
       titleEl.style.color = chipStyle.textColor;
       titleEl.textContent = ev.title;
-
+ 
       const timeEl = document.createElement('span');
       timeEl.className = 'week-event-time';
       timeEl.style.color = chipStyle.textColor;
       if(duration * HOUR_H > 32 && !continuesFromPrev /*&& there are no collisions*/){
         timeEl.textContent = `${formatTime(ev.start)}`;//- ${formatTime(endDate)}`;
       }
-
+ 
       chipsToCheck.push({titleEl, timeEl, widthPct: width});
  
       chip.appendChild(titleEl);
@@ -974,7 +974,7 @@ function buildWeekPane(baseDate) {
         e.stopPropagation();
         openEditEventModal(ev);
       });
-
+ 
       chip.addEventListener('pointerdown', (e) => onChipPointerDown(e, chip, ev));
  
       col.appendChild(chip);
@@ -997,29 +997,29 @@ function buildWeekPane(baseDate) {
       const totalMins   = Math.round((yInContent / HOUR_H) * 60 / 15) * 15;
       const clickedDate = new Date(day);
       clickedDate.setHours(Math.floor(totalMins / 60), totalMins % 60, 0, 0);
-
+ 
       if (resizing && clickedDate.getTime() < draftEvent.start.getTime()) 
         // An event is being resized and we stop above the event
         // The minimum size should be used.
         return;
-
+ 
       startQuickAdd(col, clickedDate);
     });
-
+ 
     daysWrap.appendChild(col)
   }
-
+ 
   return { header, allday, days: daysWrap };
 }
-
+ 
 function navigate(direction) {
   if (currentView === 'week') {
     slideToWeek(direction);
     return;
   }
-
+ 
   if (weekScrollEl) _savedScrollTop = weekScrollEl.scrollTop;
-
+ 
   if (currentView === 'month') {
     currentDate.setMonth(currentDate.getMonth() + direction);
   } else if (currentView === 'day') {
@@ -1027,7 +1027,7 @@ function navigate(direction) {
   }
   renderCalendar();
 }
-
+ 
 /**
  * Slides the week view in the specified direction.
  * @param {number} direction - The direction to slide (1 for next, -1 for previous).
@@ -1039,24 +1039,24 @@ function slideToWeek(direction) {
   holdAllDayHeights();    // one band height across all weeks while sliding
   settleTrack(direction);
 }
-
+ 
 // --- swipe to navigate ------------------------------
-
+ 
 const SWIPE_LOCK_PX        = 8;    // movement before we decide horizontal vs. vertical
 const SWIPE_COMMIT_RATIO   = 0.22; // fraction of the strip width that commits a page change
 const SWIPE_COMMIT_VELOCITY = 0.5; // px/ms — a fast flick commits even if short
-
+ 
 function bindWeekSwipeGestures(frame) {
   frame.addEventListener('pointerdown', onWeekSwipeStart);
 }
-
+ 
 function onWeekSwipeStart(e) {
   if (trackBusy) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   // The draft outline and resize handle keep their own gestures; events don't.
   if (e.target.closest('.week-event-outline, .week-event-resize')) return;
   if (chipDrag?.active || moving || resizing) return;
-
+ 
   weekDrag = {
     pointerId: e.pointerId,
     startX: e.clientX, startY: e.clientY,
@@ -1065,74 +1065,74 @@ function onWeekSwipeStart(e) {
     width: 0,     // strip width, measured when the swipe locks
     locked: null, // null = undecided, 'x' = swiping, 'y' = handed back to native scroll
   };
-
+ 
   document.addEventListener('pointermove', onWeekSwipeMove);
   document.addEventListener('pointerup', onWeekSwipeEnd);
   document.addEventListener('pointercancel', onWeekSwipeCancel);
 }
-
+ 
 function onWeekSwipeMove(e) {
   if (!weekDrag || e.pointerId !== weekDrag.pointerId) return;
-
+ 
   const dx = e.clientX - weekDrag.startX;
   const dy = e.clientY - weekDrag.startY;
-
+ 
   if (weekDrag.locked === null) {
     if (chipDrag?.active) { teardownWeekSwipe(); return; }   // the chip is being dragged: not a swipe
     if (Math.abs(dx) < SWIPE_LOCK_PX && Math.abs(dy) < SWIPE_LOCK_PX) return;
     weekDrag.locked = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
     if (weekDrag.locked === 'y') { teardownWeekSwipe(); return; } // it's a vertical scroll
-
+ 
     if (chipDrag && !chipDrag.active) cancelPendingChipDrag();  // a swipe, not a long-press
-
+ 
     // All strips are equally wide; the body's stands for all of them.
     weekDrag.width = weekStrips.body.parentNode.getBoundingClientRect().width;
-
+ 
     trackBusy = true;
     ensureNeighbourPanes(); // neighbours become visible while dragging
     holdAllDayHeights();
     setTrackMode('dragging');
     document.addEventListener('touchmove', blockSwipeTouchScroll, { passive: false });
   }
-
+ 
   const now = performance.now();
   const dt  = now - weekDrag.lastT;
   if (dt > 0) weekDrag.velocity = (e.clientX - weekDrag.lastX) / dt;
   weekDrag.lastX = e.clientX;
   weekDrag.lastT = now;
-
+ 
   e.preventDefault();
   if (weekDrag.width <= 0) return;
   const shift = -dx / weekDrag.width; // 1:1 with the finger: one strip width = one week
   setTrackShift(shift);
   setNowOpacity(nowVisibility(shift));
 }
-
+ 
 function onWeekSwipeEnd(e) {
   if (!weekDrag || e.pointerId !== weekDrag.pointerId) return;
-
+ 
   const { velocity, locked, startX, width } = weekDrag;
-
+ 
   const dx = e.clientX - startX;
-
+ 
   teardownWeekSwipe();
   if (locked !== 'x') return; // vertical scroll
-
+ 
   swallowNextClick(); // real drag happened; the browser's ghost click must not open a new event
-
+ 
   const committed = width > 0 &&
     (Math.abs(dx) > width * SWIPE_COMMIT_RATIO || Math.abs(velocity) > SWIPE_COMMIT_VELOCITY);
-
+ 
   committed ? settleTrack(dx < 0 ? +1 : -1) : cancelSwipe();
 }
-
+ 
 function onWeekSwipeCancel(e) {
   if (!weekDrag || e.pointerId !== weekDrag.pointerId) return;
   const wasSwiping = weekDrag.locked === 'x';
   teardownWeekSwipe();
   if (wasSwiping) cancelSwipe();
 }
-
+ 
 function teardownWeekSwipe() {
   document.removeEventListener('pointermove', onWeekSwipeMove);
   document.removeEventListener('pointerup', onWeekSwipeEnd);
@@ -1140,13 +1140,13 @@ function teardownWeekSwipe() {
   document.removeEventListener('touchmove', blockSwipeTouchScroll);
   weekDrag = null;
 }
-
+ 
 function swallowNextClick() {
   const swallow = (e) => { e.stopPropagation(); e.preventDefault(); };
   document.addEventListener('click', swallow, { capture: true, once: true });
   setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 400);
 }
-
+ 
 /**
  * @param {string|null} fromAllDayHeight - all-day band height that was on
  *   screen before this mount (e.g. "Today", or a re-render after an edit).
@@ -1156,14 +1156,14 @@ function mountWeekSwipe(fromAllDayHeight = null) {
   cancelNeighbourBuild();
   if (weekDrag) teardownWeekSwipe();
   trackBusy = false; // a slide interrupted by a re-render never gets its transitionend
-
+ 
   // Only the visible week is built now. The neighbours start as empty
   // placeholders and are built once the band's FLIP is over (or right away
   // if a slide starts first), so their cost never lands inside the animation.
   const current = buildWeekPane(currentDate);
   const prev    = pendingWeekPane(addDays(currentDate, -7));
   const next    = pendingWeekPane(addDays(currentDate, +7));
-
+ 
   const makeStrip = (key) => {
     const track = document.createElement('div');
     track.className = 'week-track';
@@ -1173,17 +1173,17 @@ function mountWeekSwipe(fromAllDayHeight = null) {
     strip.appendChild(track);
     return { strip, track };
   };
-
+ 
   const gutterCell = () => {
     const el = document.createElement('div');
     el.className = 'week-gutter-spacer';
     return el;
   };
-
+ 
   // -- Header row: week-number bubble + date headers ---
   const headerRow = document.createElement('div');
   headerRow.className = 'week-header-row';
-
+ 
   const numTrack = document.createElement('div');
   numTrack.className = 'week-track week-num-track';
   for (let i = 0; i < 3; i++) {
@@ -1196,10 +1196,10 @@ function mountWeekSwipe(fromAllDayHeight = null) {
   bubble.appendChild(numTrack);
   const headerGutter = gutterCell();
   headerGutter.appendChild(bubble);
-
+ 
   const header = makeStrip('header');
   headerRow.append(headerGutter, header.strip);
-
+ 
   // -- All-day band: one row for all three weeks ---
   const alldayRow = document.createElement('div');
   alldayRow.className = 'week-allday-row';
@@ -1207,7 +1207,7 @@ function mountWeekSwipe(fromAllDayHeight = null) {
   alldayRow.append(gutterCell(), allday.strip);
   alldayRow.dataset.naturalHeight = current.allday.dataset.naturalHeight;
   alldayRow.style.height = fromAllDayHeight || alldayRow.dataset.naturalHeight;
-
+ 
   // -- Scrollable body: stationary hours + sliding day columns ---
   const scroll = document.createElement('div');
   scroll.className = 'week-scroll';
@@ -1217,12 +1217,12 @@ function mountWeekSwipe(fromAllDayHeight = null) {
   const days = makeStrip('days');
   body.append(gutter, days.strip);
   scroll.appendChild(body);
-
+ 
   const frame = document.createElement('div');
   frame.className = 'week-view';
   frame.append(headerRow, alldayRow, scroll);
   elGrid.appendChild(frame);
-
+ 
   weekStrips = {
     frame, alldayRow, gutter,
     header: header.track, allday: allday.track, body: days.track, num: numTrack,
@@ -1230,13 +1230,13 @@ function mountWeekSwipe(fromAllDayHeight = null) {
   weekTrackEl  = days.track; // leads: its transitionend ends a slide
   weekScrollEl = scroll;
   updateWeekNumbers();
-
+ 
   if (_savedScrollTop !== null) {
     weekScrollEl.scrollTop = _savedScrollTop;
     _savedScrollTop = null;
   }
   updateNowIndicator();
-
+ 
   const flipped = fromAllDayHeight
     ? flipAllDayHeight(alldayRow, fromAllDayHeight)
     : Promise.resolve();
@@ -1246,7 +1246,7 @@ function mountWeekSwipe(fromAllDayHeight = null) {
 
   bindWeekSwipeGestures(frame);
 }
-
+ 
 /**
  * Animates every track to `shift` and calls onDone when it gets there.
  * If the tracks already are there, no transitionend would ever come, so
@@ -1257,7 +1257,7 @@ function animateTracksTo(shift, onDone) {
   setTrackMode('settling');
   setTrackShift(shift);
   if (weekTrackEl.style.transform === before) { onDone(); return; }
-
+ 
   weekTrackEl.addEventListener('transitionend', function onEnd(e) {
     // transitionend bubbles: ignore chip FLIPs etc. inside the track
     if (e.target !== weekTrackEl || e.propertyName !== 'transform') return;
@@ -1265,12 +1265,12 @@ function animateTracksTo(shift, onDone) {
     onDone();
   });
 }
-
+ 
 function settleTrack(direction) {
   setNowOpacity(nowVisibility(direction), true); // fades in step with the slide
   animateTracksTo(direction, () => finishWeekChange(direction));
 }
-
+ 
 function cancelSwipe() {
   setNowOpacity(nowVisibility(0), true);
   animateTracksTo(0, () => {
@@ -1279,7 +1279,7 @@ function cancelSwipe() {
     trackBusy = false;
   });
 }
-
+ 
 function finishWeekChange(direction) {
   const incomingIdx = direction > 0 ? 2 : 0; // slid fully into view
   const droppedIdx  = direction > 0 ? 0 : 2; // two weeks away now
@@ -1287,7 +1287,7 @@ function finishWeekChange(direction) {
   // The band was held at the on-screen height when the slide started
   // (holdAllDayHeights); that's where its FLIP begins.
   const fromHeight = displayedAllDayHeight(weekStrips.alldayRow);
-
+ 
   currentDate = addDays(currentDate, 7 * direction);
   updatePeriodLabel();
 
@@ -1300,30 +1300,30 @@ function finishWeekChange(direction) {
     track.children[droppedIdx].remove();
     direction > 0 ? track.appendChild(placeholder[key]) : track.prepend(placeholder[key]);
   }
-
+ 
   // Snap back to centered, instantly — the visible week doesn't move.
   // Without .settling the tracks have no transition. The week numbers are
   // relabelled in the same frame, so the bubble doesn't change either.
   setTrackMode(null);
   setTrackShift(0);
   updateWeekNumbers();
-
+ 
   const row = weekStrips.alldayRow;
   row.scrollTop = 0; // the incoming week's lanes start at the top
   row.dataset.naturalHeight =
     incomingAllday.dataset.naturalHeight ?? `${allDayBandHeight(0)}px`;
-
+ 
   updateNowIndicator();
-
+ 
   scheduleNeighbourBuild(flipAllDayHeight(row, fromHeight));
-
+ 
   trackBusy = false;
 }
-
+ 
 // --- Lazy neighbour panes -----------------------------------
-
+ 
 let _neighbourBuild = null; // pending scheduleNeighbourBuild() job
-
+ 
 /** Empty stand-ins for the three slots of a week that hasn't been built yet. */
 function pendingWeekPane(date) {
   const make = () => {
@@ -1334,7 +1334,7 @@ function pendingWeekPane(date) {
   };
   return { header: make(), allday: make(), days: make() };
 }
-
+ 
 /**
  * Builds every placeholder week in the tracks now. Called before anything
  * can show a neighbour (slide/swipe start) and by the deferred job.
@@ -1342,7 +1342,7 @@ function pendingWeekPane(date) {
 function ensureNeighbourPanes() {
   cancelNeighbourBuild();
   if (!weekStrips) return;
-
+ 
   let built = false;
   for (let i = 0; i < 3; i++) {
     const slot = weekStrips.body.children[i];
@@ -1351,16 +1351,16 @@ function ensureNeighbourPanes() {
     for (const [key, track] of paneTracks()) track.children[i].replaceWith(pane[key]);
     built = true;
   }
-
+ 
   if (built) updateNowIndicator(); // today may be in a week that was just built
 }
-
+ 
 /** Builds the placeholders once `after` settles and the browser is idle. */
 function scheduleNeighbourBuild(after) {
   cancelNeighbourBuild();
   const job = { track: weekTrackEl, idle: null, timer: null };
   _neighbourBuild = job;
-
+ 
   after.then(() => {
     if (_neighbourBuild !== job) return;
     const run = () => {
@@ -1371,7 +1371,7 @@ function scheduleNeighbourBuild(after) {
     else job.timer = setTimeout(run, 50); // WebKit (Safari / Tauri on macOS) has no requestIdleCallback
   });
 }
-
+ 
 function cancelNeighbourBuild() {
   const job = _neighbourBuild;
   if (!job) return;
@@ -1379,12 +1379,12 @@ function cancelNeighbourBuild() {
   if (job.timer !== null) clearTimeout(job.timer);
   _neighbourBuild = null;
 }
-
+ 
 function freezeAllDayHeight(row, heightPx) {
   cancelAllDayFlip(row); // a running FLIP must not overwrite the held value
   row.style.height = heightPx;
 }
-
+ 
 /**
  * Height of an all-day band as it is on screen (mid-FLIP values included).
  * Without an argument: the band of the mounted week view, or null if no
@@ -1397,7 +1397,7 @@ function displayedAllDayHeight(row = null) {
   }
   return row.style.height || getComputedStyle(row).height;
 }
-
+ 
 /**
  * Holds the band at the height currently on screen for the whole slide or
  * drag. A FLIP still running stops where it is.
@@ -1406,21 +1406,21 @@ function holdAllDayHeights() {
   const row = weekStrips?.alldayRow;
   if (row) freezeAllDayHeight(row, displayedAllDayHeight(row));
 }
-
+ 
 /** After a cancelled swipe: the band FLIPs back to the current week's height. */
 function releaseAllDayHold() {
   const row = weekStrips.alldayRow;
   flipAllDayHeight(row, displayedAllDayHeight(row));
 }
-
+ 
 // --- All-day band (week view) ---
-
+ 
 const ALLDAY_LANE_H    = 16; // px, lane height (fed to style.css as --allday-lane-h)
 const ALLDAY_LANE_GAP  = 2;  // px, gap between lanes (--allday-gap)
 const ALLDAY_PAD_Y     = 2;  // px, space above and below the lanes (--allday-pad)
 const ALLDAY_BORDER    = 1;  // px, must match .week-allday-row border-bottom in style.css
 const ALLDAY_MAX_LANES = 3;  // lanes shown before the band starts scrolling
-
+ 
 /**
  * Border-box height of an all-day band showing `lanes` lanes (0 = empty week).
  * The band's height is always set explicitly (never max-height), so a band
@@ -1431,7 +1431,7 @@ function allDayBandHeight(lanes) {
   const lanesPx = n > 0 ? n * ALLDAY_LANE_H + (n - 1) * ALLDAY_LANE_GAP : 0;
   return lanesPx + 2 * ALLDAY_PAD_Y + ALLDAY_BORDER;
 }
-
+ 
 /**
  * Builds the all-day lanes of one week (its slot in the all-day track).
  * An event running past either edge of the week is clipped there and gets
@@ -1449,27 +1449,27 @@ function renderAllDayDays(weekStart, dayCount = 7) {
   wrap.style.setProperty('--allday-lane-h', `${ALLDAY_LANE_H}px`);
   wrap.style.setProperty('--allday-gap',    `${ALLDAY_LANE_GAP}px`);
   wrap.style.setProperty('--allday-pad',    `${ALLDAY_PAD_Y}px`);
-
+ 
   const weekEnd = endOfDay(addDays(weekStart, dayCount - 1));
-
+ 
   // -- Collect one segment per event ---
   // Key on the same identity used for flip animations 
-
+ 
   const seen = new Set();
   const segments = [];
-
+ 
   for (let i = 0; i < dayCount; i++) {
     const day = addDays(weekStart, i);
-
+ 
     for (const ev of eventsOnDay(events, day)) {
       if (!ev.allDay) continue;
-
+ 
       const key = ev.masterId ? `${ev.masterId}::${ev.originalDate}` : `id::${ev.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-
+ 
       const evEnd = ev.end ?? ev.start;
-
+ 
       segments.push({
         ev,
         key,
@@ -1481,83 +1481,83 @@ function renderAllDayDays(weekStart, dayCount = 7) {
       });
     }
   }
-
+ 
   // -- Lane packing --------------------
   // Longest first
-
+ 
   segments.sort((a, b) => b.length - a.length || a.startIdx - b.startIdx);
-
+ 
   const lanes = [];
-
+ 
   for (const seg of segments) {
     let lane = 0;
-
+ 
     while (lanes[lane]?.some(o => o.startIdx <= seg.endIdx && o.endIdx >= seg.startIdx)) {
       lane++;
     }
-
+ 
     (lanes[lane] ??= []).push(seg);
     seg.lane = lane;
   }
-
+ 
   // The band height this week needs; the shared band takes it over when the
   // week is shown, FLIPping from whatever it held (flipAllDayHeight).
   wrap.dataset.naturalHeight = `${allDayBandHeight(lanes.length)}px`;
-
+ 
   // -- Chips ---------------------------
-
+ 
   for (const seg of segments) {
     const ev = seg.ev;
-
+ 
     const chip = document.createElement('div');
     chip.className = 'allday-chip';
-
+ 
     if (seg.clipStart) chip.classList.add('clip-start');
     if (seg.clipEnd)   chip.classList.add('clip-end');
-
+ 
     chip.style.gridColumn = `${seg.startIdx + 1} / span ${seg.endIdx - seg.startIdx + 1}`;
     chip.style.gridRow    = seg.lane + 1;
-
+ 
     // Same category styling as the time-grid chips
     const chipStyle = getEventColorStyle(ev);
     const endMs     = (ev.end ?? ev.start).getTime();
-
+ 
     chip.dataset.flipKey   = seg.key;
     chip.dataset.endTime   = endMs;
     chip.dataset.dismissed = chipStyle.dismissed ? '1' : '0';
     chip.dataset.baseColor = chipStyle.baseColor;
-
+ 
     applyChipTiming(chip, endMs, chipStyle.dismissed, chipStyle.baseColor);
-
+ 
     chip.style.color = chipStyle.textColor;
     chip.textContent = ev.title; // title only
     chip.title       = ev.title; // tooltip for ellipsised titles
-
+ 
     chip.addEventListener('click', (e) => {
       e.stopPropagation();
       openEditEventModal(ev);
     });
-
+ 
     // No pointerdown yet (it does not work)
     // TODO: make it work
-
+ 
     wrap.appendChild(chip);
   }
-
+ 
   // -- Click empty space to add an all-day event --
   wrap.addEventListener('click', (e) => {
     if (e.target.closest('.allday-chip')) return;
-
+ 
     const rect = wrap.getBoundingClientRect();
     const idx  = Math.floor((e.clientX - rect.left) / (rect.width / dayCount));
     const day  = addDays(weekStart, Math.max(0, Math.min(dayCount - 1, idx)));
-
+ 
     openNewEventModal(day, '', day, true);
   });
-
+ 
   return wrap;
 }
-
+ 
 /* Determine week number of the current week*/
 function getWeekNumber(d) {
     d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -1566,41 +1566,41 @@ function getWeekNumber(d) {
     var weekNo = Math.ceil(( ( (d - yearStart) / 86400000) + 1)/7);
     return weekNo;
 }
-
+ 
 // ############################################################
 // REVIEW VIEW
 // ############################################################
-
+ 
 // Always show at least this many weeks, so a first-time user sees a grid
 // rather than a single lonely row.
 const REVIEW_MIN_WEEKS = 8;
-
+ 
 const REVIEW_THUMB_PX     = 18;      // must match --review-thumb in style.css
 const REVIEW_MAJOR_TICKS  = [2, 5, 8];
 const REVIEW_DEFAULT      = 5;       // neutral starting position for a new day
-
+ 
 let _reviewScrollEl = null;
 let _reviewCells    = new Map();     // 'YYYY-MM-DD' -> cell element
 let _reviewDate     = null;          // day currently in the modal
 let _reviewPromptDay = null;         // set when the modal was opened by the launch prompt
-
+ 
 // ------------------------------------------------------------
 // Grid
 // ------------------------------------------------------------
-
+ 
 function renderReviewView() {
   elGrid.className = 'calendar-grid view-review';
   elGrid.innerHTML = '';
   _reviewCells = new Map();
-
+ 
   const keepScroll = _reviewScrollEl?.scrollTop ?? null;
   const wasAtBottom = _reviewScrollEl
     ? _reviewScrollEl.scrollTop + _reviewScrollEl.clientHeight >= _reviewScrollEl.scrollHeight - 4
     : true;
-
+ 
   const pane = document.createElement('div');
   pane.className = 'review-pane';
-
+ 
   // Column headers, outside the scroll area so they stay put.
   const head = document.createElement('div');
   head.className = 'review-head';
@@ -1612,21 +1612,21 @@ function renderReviewView() {
     head.appendChild(el);
   }
   pane.appendChild(head);
-
+ 
   const scroll = document.createElement('div');
   scroll.className = 'review-scroll';
-
+ 
   const grid = document.createElement('div');
   grid.className = 'review-grid';
-
+ 
   const today    = startOfDay(new Date());
   const lastWeek = startOfWeek(today);
   const first    = firstReviewDate();
   const minWeek  = addDays(lastWeek, -7 * (REVIEW_MIN_WEEKS - 1));
-
+ 
   let weekStart = first ? startOfWeek(first) : minWeek;
   if (weekStart > minWeek) weekStart = minWeek;
-
+ 
   let prevMonth = null;
   for (let w = new Date(weekStart); w <= lastWeek; w = addDays(w, 7)) {
     // A week "starts a month" when its Monday is in a different month than the
@@ -1634,7 +1634,7 @@ function renderReviewView() {
     // spacing uniform, as specified.
     const monthStart = prevMonth !== null && w.getMonth() !== prevMonth;
     prevMonth = w.getMonth();
-
+ 
     const label = document.createElement('div');
     label.className = 'review-week-label' + (monthStart ? ' month-start' : '');
     label.textContent = String(getWeekNumber(w));
@@ -1642,12 +1642,12 @@ function renderReviewView() {
     if (monthStart) label.dataset.month = w.toLocaleDateString('default', { month: 'short' });
     label.title = `Week ${getWeekNumber(w)} · ${w.toLocaleDateString('default', { month: 'long', year: 'numeric' })}`;
     grid.appendChild(label);
-
+ 
     for (let i = 0; i < 7; i++) {
       grid.appendChild(createReviewCell(addDays(w, i), today, monthStart));
     }
   }
-
+ 
   // One empty row below the newest week so the current row never sits flush
   // against the bottom edge of the scroll pane.
   const gutterSpacer = document.createElement('div');
@@ -1659,14 +1659,14 @@ function renderReviewView() {
     s.setAttribute('aria-hidden', 'true');
     grid.appendChild(s);
   }
-
+ 
   scroll.appendChild(grid);
   pane.appendChild(scroll);
   pane.appendChild(buildReviewSummary());
   elGrid.appendChild(pane);
-
+ 
   _reviewScrollEl = scroll;
-
+ 
   // Default to the bottom (current week visible). requestAnimationFrame lets
   // layout settle first, otherwise scrollHeight is still 0.
   requestAnimationFrame(() => {
@@ -1674,26 +1674,26 @@ function renderReviewView() {
     else scroll.scrollTop = keepScroll;
   });
 }
-
+ 
 function reviewWeekdayNames() {
   // startOfWeek() is Monday-based, so the columns are too.
   return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 }
-
+ 
 function createReviewCell(date, today, monthStart) {
   const cell = document.createElement('div');
   cell.className = 'review-cell' + (monthStart ? ' month-start' : '');
-
+ 
   if (date > today) {
     cell.classList.add('future');
     return cell;
   }
-
+ 
   const key = dateKey(date);
   _reviewCells.set(key, cell);
-
+ 
   if (isSameDay(date, today)) cell.classList.add('today');
-
+ 
   cell.tabIndex = 0;
   cell.setAttribute('role', 'button');
   cell.addEventListener('click', () => openReviewModal(date));
@@ -1703,37 +1703,37 @@ function createReviewCell(date, today, monthStart) {
       openReviewModal(date);
     }
   });
-
+ 
   paintReviewCell(key, date);
   return cell;
 }
-
+ 
 /** Repaints one cell in place, so saving does not re-render (and re-scroll). */
 function paintReviewCell(key, date = null) {
   const cell = _reviewCells.get(key);
   if (!cell) return;
-
+ 
   const entry = getReview(key);
   const day   = date ?? new Date(`${key}T00:00:00`);
-
+ 
   cell.classList.toggle('filled', !!entry);
   cell.style.background = entry ? reviewColor(entry) : '';
-
+ 
   cell.title = entry
     ? `${formatDate(day)}\n` +
       AXES.map(a => `${a.label} ${entry[a.key]}`).join(' · ')
     : `${formatDate(day)}\nNo review yet`;
   cell.setAttribute('aria-label', cell.title.replace(/\n/g, ', '));
 }
-
+ 
 // Feather-style icons (24×24, stroke 2) to match the existing inline SVGs.
 const SVG_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 const ICON_EYE = `<svg ${SVG_ATTRS}><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const ICON_EYE_OFF = `<svg ${SVG_ATTRS}><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
 const ICON_GRAYSCALE = `<svg ${SVG_ATTRS}><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>`;
-
+ 
 let _reviewSummaryEl = null;   // currently mounted summary bar, for in-place updates
-
+ 
 /**
  * Footer under the grid: the 14-day average per axis, each with an eye toggle
  * that hides/shows that axis in the grid, plus a separate greyscale toggle.
@@ -1741,24 +1741,24 @@ let _reviewSummaryEl = null;   // currently mounted summary bar, for in-place up
 function buildReviewSummary() {
   const bar = document.createElement('div');
   bar.className = 'review-summary';
-
+ 
   // One pass over the window instead of one per axis.
   const avg = averageScores(AVERAGE_WINDOW_DAYS, new Date());
-
+ 
   const caption = document.createElement('div');
   caption.className = 'review-summary-caption';
   caption.textContent = `${AVERAGE_WINDOW_DAYS}-day average`
     + (hasReviewFile() ? '' : ' · not saved to a file yet');
   bar.appendChild(caption);
-
+ 
   const row = document.createElement('div');
   row.className = 'review-avgs';
-
+ 
   for (const axis of AXES) {
     const item = document.createElement('div');
     item.className    = 'review-avg';
     item.dataset.axis = axis.key;
-
+ 
     const label = document.createElement('span');
     label.className = 'review-avg-label';
     const dot = document.createElement('span');
@@ -1767,16 +1767,16 @@ function buildReviewSummary() {
     // override it on the dot itself (an inline style would always win).
     item.style.setProperty('--dot', axis.color);
     label.append(dot, document.createTextNode(axis.label));
-
+ 
     const line = document.createElement('span');
     line.className = 'review-avg-line';
-
+ 
     // Averages are null when none of the window's days has a review
     // (e.g. a new, empty file); null has no .toFixed().
     const value = document.createElement('strong');
     value.className   = 'review-avg-value';
     value.textContent = avg[axis.key] === null ? 'N/A' : avg[axis.key].toFixed(2);
-
+ 
     // aria-pressed = "visible in the grid". The label stays constant and the
     // pressed state carries the toggle, which is how screen readers expect a
     // toggle button to behave.
@@ -1786,20 +1786,20 @@ function buildReviewSummary() {
     eye.dataset.axis = axis.key;
     eye.setAttribute('aria-label', `Show ${axis.label.toLowerCase()} in the grid`);
     eye.addEventListener('click', () => toggleAxisVisibility(axis.key, eye));
-
+ 
     line.append(value, eye);
     item.append(label, line);
     row.appendChild(item);
   }
-
+ 
   // Greyscale: visually separated, because it is a mode, not an axis.
   const mode = document.createElement('div');
   mode.className = 'review-avg review-avg-mode';
-
+ 
   const modeLabel = document.createElement('span');
   modeLabel.className   = 'review-avg-label';
   modeLabel.textContent = 'Grey';
-
+ 
   const grey = document.createElement('button');
   grey.type      = 'button';
   grey.className = 'btn btn-icon review-toggle review-gray-toggle';
@@ -1807,64 +1807,64 @@ function buildReviewSummary() {
   grey.setAttribute('aria-label', 'Greyscale: lightness shows the sum of the visible scores');
   grey.title = 'Greyscale';
   grey.addEventListener('click', () => toggleGrayscale(grey));
-
+ 
   mode.append(modeLabel, grey);
   row.appendChild(mode);
-
+ 
   bar.appendChild(row);
-
+ 
   _reviewSummaryEl = bar;
   syncReviewToggles();
   return bar;
 }
-
+ 
 /** Brings the toggle buttons in the summary bar in line with review.js state. */
 function syncReviewToggles() {
   const bar = _reviewSummaryEl;
   if (!bar) return;
-
+ 
   const lastVisible = getVisibleAxes().length === 1;
-
+ 
   for (const eye of bar.querySelectorAll('.review-eye')) {
     const key     = eye.dataset.axis;
     const visible = isAxisVisible(key);
     const locked  = visible && lastVisible;   // can't hide the only visible axis
-
+ 
     eye.innerHTML = visible ? ICON_EYE : ICON_EYE_OFF;
     eye.setAttribute('aria-pressed', String(visible));
     eye.setAttribute('aria-disabled', String(locked));
     eye.title = locked
       ? 'At least one criterion stays visible'
       : (visible ? 'Hide in grid' : 'Show in grid');
-
+ 
     eye.closest('.review-avg')?.classList.toggle('is-hidden', !visible);
   }
-
+ 
   const grey = bar.querySelector('.review-gray-toggle');
   grey?.setAttribute('aria-pressed', String(isGrayscale()));
   bar.classList.toggle('is-grayscale', isGrayscale());
 }
-
+ 
 /** @param {HTMLElement} [originEl] — the pressed button; the ripple starts there */
 async function toggleAxisVisibility(key, originEl = null) {
   const visible = getVisibleAxes();
   const next = visible.includes(key)
     ? visible.filter(k => k !== key)
     : [...visible, key];
-
+ 
   if (!next.length) return;   // last visible axis: the button is shown as locked
-
+ 
   setVisibleAxes(next);
   applyReviewDisplayChange(originEl);
   await saveLocalSetting('reviewVisibleAxes', getVisibleAxes());
 }
-
+ 
 async function toggleGrayscale(originEl = null) {
   setGrayscale(!isGrayscale());
   applyReviewDisplayChange(originEl);
   await saveLocalSetting('reviewGrayscale', isGrayscale());
 }
-
+ 
 /**
  * Repaints in place after a display-filter change: no re-render, so the
  * scroll position and keyboard focus on the toggle survive. With an origin
@@ -1875,11 +1875,11 @@ function applyReviewDisplayChange(originEl = null) {
   syncReviewToggles();
   if (elReviewOverlay.classList.contains('open')) updateReviewPreview();
 }
-
+ 
 let _reviewRippleFrame = null;   // rAF id of the running colour wave, if any
-
+ 
 const REVIEW_RIPPLE_SPEED = DIM_SPEED_PX_PER_MS * 3;   // px per ms
-
+ 
 /**
  * Repaints every review cell, each one delayed by its distance from the
  * centre of `originEl`. Same wave as the chip dimming in the week view
@@ -1903,15 +1903,15 @@ const REVIEW_RIPPLE_SPEED = DIM_SPEED_PX_PER_MS * 3;   // px per ms
 function rippleRepaintReview(originEl) {
   cancelAnimationFrame(_reviewRippleFrame);
   _reviewRippleFrame = null;
-
+ 
   const o = originEl?.getBoundingClientRect();
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
+ 
   if (!o || !_reviewScrollEl || reduceMotion) {
     for (const key of _reviewCells.keys()) paintReviewCell(key);
     return;
   }
-
+ 
   const ox   = o.left + o.width / 2;
   const oy   = o.top  + o.height / 2;
   const view = _reviewScrollEl.getBoundingClientRect();
@@ -4088,6 +4088,80 @@ function updateTodayButton() {
   $('btn-today').classList.toggle('is-away', !showing);
 }
 
+// --- Header period title ------------------------------------
+//
+// Every view gets the same two-part title: a main part and a quieter
+// secondary part on the same line ("January" + "2027", "Review" + "12 days").
+// The full, unambiguous text goes to the tooltip and to screen readers.
+
+function periodParts(view, date) {
+  const loc = 'default';
+  const monthLong  = d => d.toLocaleDateString(loc, { month: 'long' });
+  const monthShort = d => d.toLocaleDateString(loc, { month: 'short' });
+
+  if (view === 'month') {
+    const full = date.toLocaleDateString(loc, { month: 'long', year: 'numeric' });
+    return { main: monthLong(date), sub: String(date.getFullYear()), full };
+  }
+
+  if (view === 'week') {
+    const monday = startOfWeek(date);
+    const sunday = addDays(monday, 6);
+    const sameMonth = monday.getMonth() === sunday.getMonth();
+    const y1 = monday.getFullYear(), y2 = sunday.getFullYear();
+    return {
+      main: sameMonth ? monthLong(monday) : `${monthShort(monday)} – ${monthShort(sunday)}`,
+      sub:  y1 === y2 ? String(y2) : `${y1} – ${String(y2).slice(-2)}`,
+      full: weekRangeLabel(date),
+    };
+  }
+
+  if (view === 'day') {
+    const main = date.toLocaleDateString(loc, { weekday: 'long', month: 'long', day: 'numeric' });
+    return { main, sub: String(date.getFullYear()), full: `${main}, ${date.getFullYear()}` };
+  }
+
+  // review
+  const count = reviewCount();
+  const sub = count > 0 ? `${count} day${count === 1 ? '' : 's'}` : '';
+  return { main: 'Review', sub, full: count > 0 ? `Review, ${sub} recorded` : 'Review' };
+}
+
+/** Writes the header title for the current view and date. */
+function updatePeriodLabel() {
+  const { main, sub, full } = periodParts(currentView, currentDate);
+
+  const mainEl = document.createElement('span');
+  mainEl.className = 'period-main';
+  mainEl.textContent = main;
+  const parts = [mainEl];
+  if (sub) {
+    const subEl = document.createElement('span');
+    subEl.className = 'period-sub';
+    subEl.textContent = sub;
+    parts.push(subEl);
+  }
+  elPeriod.replaceChildren(...parts);
+  elPeriod.title = full;
+  elPeriod.setAttribute('aria-label', full);
+
+  updateTodayButton();
+}
+
+/** Marks "Today" (coral dot) while today is not inside the shown period. */
+function updateTodayButton() {
+  const today = new Date();
+  let showing = true;
+  if (currentView === 'month') {
+    showing = today.getFullYear() === currentDate.getFullYear() && today.getMonth() === currentDate.getMonth();
+  } else if (currentView === 'week') {
+    showing = isSameDay(startOfWeek(today), startOfWeek(currentDate));
+  } else if (currentView === 'day') {
+    showing = isSameDay(today, currentDate);
+  }
+  $('btn-today').classList.toggle('is-away', !showing);
+}
+
 function formError(element) {
     element.focus();
     element.style.borderColor = 'var(--color-danger)';
@@ -4304,7 +4378,7 @@ function cubicBezier(x1, y1, x2, y2) {
     return coord(t, y1, y2);
   };
 }
-
+ 
 /**
  * Animates the all-day band of `row` from `fromHeightPx` to its own height.
  *
@@ -4326,7 +4400,7 @@ function flipAllDayHeight(row, fromHeightPx) {
   const scroll = row.nextElementSibling; // .week-scroll
   const from   = parseFloat(fromHeightPx);
   const to     = parseFloat(row.dataset.naturalHeight);
-
+ 
   let base = scroll.scrollTop; // scroll position belonging to band height `from`
   let last = base;             // scrollTop as last read back after our write
   const apply = (h) => {
@@ -4336,7 +4410,7 @@ function flipAllDayHeight(row, fromHeightPx) {
     scroll.scrollTop = base + (h - from);  // < 0 clamps to 0: the band pulls the grid up
     last = scroll.scrollTop;
   };
-
+ 
   if (from === to) {
     row.style.height = row.dataset.naturalHeight;
     return Promise.resolve();
@@ -4345,13 +4419,13 @@ function flipAllDayHeight(row, fromHeightPx) {
     apply(to);
     return Promise.resolve();
   }
-
+ 
   row.style.height = `${from}px`;
-
+ 
   return new Promise(resolve => {
     const flip = { raf: 0, resolve };
     row._alldayFlip = flip;
-
+ 
     let elapsed = 0, prev = null;
     const step = (now) => {
       elapsed += prev === null ? 0 : Math.min(now - prev, ALLDAY_FLIP_MAX_STEP);
@@ -4367,7 +4441,7 @@ function flipAllDayHeight(row, fromHeightPx) {
     flip.raf = requestAnimationFrame(step);
   });
 }
-
+ 
 /** Stops a running all-day FLIP; the band keeps its current height. */
 function cancelAllDayFlip(row) {
   const flip = row._alldayFlip;
@@ -4376,20 +4450,21 @@ function cancelAllDayFlip(row) {
   cancelAnimationFrame(flip.raf);
   flip.resolve();
 }
-
+ 
 /**
  * periodic sweep to refresh styling
  */
 function refreshTimeSensitiveUI() {
   updateTodayButton(); // the shown period may stop containing today at midnight
+  updateTodayButton(); // the shown period may stop containing today at midnight
   if (currentView !== 'week' && currentView !== 'day') return;
-
+ 
   const todayKey = toDateInputValue(new Date());
-
+ 
   document
     .querySelectorAll('.week-day-col[data-date], .week-day-header[data-date]')
     .forEach(el => el.classList.toggle('today', el.dataset.date === todayKey));
-
+ 
   document.querySelectorAll('.week-event[data-end-time], .allday-chip[data-end-time]').forEach(chip => {
     applyChipTiming(
       chip,
@@ -4398,6 +4473,6 @@ function refreshTimeSensitiveUI() {
       chip.dataset.baseColor
     );
   });
-
+ 
   updateNowIndicator(); // now finds the freshly-retagged '.today' column
 }
