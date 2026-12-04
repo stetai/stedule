@@ -56,10 +56,14 @@ const DAY_PERIODS = [9, 21].map((h) =>
   new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', hour12: true })
     .formatToParts(new Date(2000, 0, 1, h)).find((p) => p.type === 'dayPeriod')?.value ?? (h < 12 ? 'AM' : 'PM'));
 
-const CHEVRON_LEFT  = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
-const CHEVRON_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-const CALENDAR_ICON = '<svg class="tui-field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
-const CLOCK_ICON    = '<svg class="tui-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+//const CHEVRON_LEFT  = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+//const CHEVRON_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+//const CLOCK_ICON    = '<svg class="tui-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+//const CALENDAR_ICON = '<svg class="tui-field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+const CHEVRON_LEFT  = '<span class="icon icon-leftangle" role="img" aria-hidden="true"></span>';
+const CHEVRON_RIGHT = '<span class="icon icon-rightangle" role="img" aria-hidden="true"></span>';
+const CALENDAR_ICON = '<span class="icon icon-calendar" role="img" aria-hidden="true"></span>';
+const CLOCK_ICON    = '<span class="icon icon-clock" role="img" aria-hidden="true"></span>';
 
 let openPopover = null; // at most one popover is open
 let uid = 0;

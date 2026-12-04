@@ -58,7 +58,8 @@
       <button id="period-btn" class="period-btn" type="button"
               aria-haspopup="dialog" aria-expanded="false">
         <span id="current-period" class="period-text" aria-live="polite">Hmmm...</span>
-        <svg class="period-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        <span class="icon icon-chevron period-chevron" role="img" aria-hidden=true></span>
+        <!--svg class="period-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg-->
       </button>
     </h1>
 
@@ -66,11 +67,13 @@
       <!-- Paging: one well, three segments -->
       <div class="seg hdr-nav" role="group" aria-label="Navigate">
         <button id="btn-prev" class="seg-btn seg-icon" aria-label="Previous period" title="Previous">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          <span class="icon icon-leftangle" role="img" aria-label="Previous period"></span>
+          <!--svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg-->
         </button>
         <button id="btn-today" class="seg-btn" title="Go to today">Today</button>
         <button id="btn-next" class="seg-btn seg-icon" aria-label="Next period" title="Next">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          <span class="icon icon-rightangle" role="img" aria-label="Next period"></span>
+          <!--svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg-->
         </button>
       </div>
 
@@ -123,7 +126,9 @@
     <div class="modal" id="event-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-header">
         <h2 id="modal-title">New Event</h2>
-        <button class="btn btn-icon modal-close" id="modal-close" aria-label="Close">&#x2715;</button>
+        <button class="btn btn-icon modal-close" id="modal-close" aria-label="Close">
+          <span class="icon icon-dismiss" role="img" aria-label="Dismiss"></span>
+        </button>
       </div>
 
       <div class="modal-body">
@@ -222,11 +227,13 @@
       <!-- Delete, Cancel or Save changes -->
       <div class="modal-footer">
         <button class="btn btn-ghost" id="modal-delete" style="display:none; color: var(--color-danger);">
-          Delete event
+            <span class="icon icon-delete" role="img" aria-label="Delete event"></span>
         </button>
         <div class="modal-footer-right">
-          <button class="btn btn-ghost" id="modal-cancel">Cancel</button>
-          <button class="btn btn-primary" id="modal-save">Save</button>
+          <button class="btn btn-ghost" id="modal-cancel">
+            <span class="icon icon-cancel" role="img" aria-label="Cancel"></span></button>
+          <button class="btn btn-primary" id="modal-save">
+            <span class="icon icon-confirm" role="img" aria-label="Save"></span></button>
         </div>
       </div>
     </div>
@@ -241,7 +248,9 @@
 
       <div class="modal-header">
         <h2 id="settings-modal-title">Settings</h2>
-        <button class="btn btn-icon modal-close" id="settings-modal-close" aria-label="Close">&#x2715;</button>
+        <button class="btn btn-icon modal-close" id="settings-modal-close" aria-label="Close">
+          <span class="icon icon-dismiss" role="img" aria-label="Dismiss"></span>
+        </button>
       </div>
 
       <div class="modal-body">
@@ -323,8 +332,12 @@
 
       <div class="modal-footer">
         <div class="modal-footer-right">
-          <button class="btn btn-ghost" id="settings-cancel">Cancel</button>
-          <button class="btn btn-primary" id="settings-save">Save</button>
+          <button class="btn btn-ghost" id="settings-cancel">
+            <span class="icon icon-cancel" role="img" aria-label="Cancel"></span>
+          </button>
+          <button class="btn btn-primary" id="settings-save">
+            <span class="icon icon-confirm" role="img" aria-label="Save"></span>
+          </button>
         </div>
       </div>
     </div>
@@ -337,7 +350,9 @@
     <div class="modal" id="review-modal" role="dialog" aria-modal="true" aria-labelledby="review-modal-title">
       <div class="modal-header">
         <h2 id="review-modal-title">Review</h2>
-        <button class="btn btn-icon modal-close" id="review-close" aria-label="Close">&#x2715;</button>
+        <button class="btn btn-icon modal-close" id="review-close" aria-label="Close">
+          <span class="icon icon-dismiss" role="img" aria-label="Dismiss"></span>
+        </button>
       </div>
 
       <div class="modal-body">
@@ -356,11 +371,15 @@
 
       <div class="modal-footer">
         <button class="btn btn-ghost" id="review-delete" style="display:none; color: var(--color-danger);">
-          Delete review
+          <span class="icon icon-delete" role="img" aria-label="Delete Review"></span>
         </button>
         <div class="modal-footer-right">
-          <button class="btn btn-ghost" id="review-cancel">Cancel</button>
-          <button class="btn btn-primary" id="review-save">Save</button>
+          <button class="btn btn-ghost" id="review-cancel">
+            <span class="icon icon-cancel" role="img" aria-label="Cancel"></span>
+          </button>
+          <button class="btn btn-primary" id="review-save">
+            <span class="icon icon-confirm" role="img" aria-label="Save"></span>
+          </button>
         </div>
       </div>
     </div>
@@ -401,7 +420,8 @@
         <p class="scope-description" id="error-message"></p>
       </div>
       <div class="modal-footer scope-dialog-footer">
-        <button class="btn btn-primary" id="error-ok">Okay</button>
+        <button class="btn btn-primary" id="error-ok">
+            <span class="icon icon-confirm" role="img" aria-label="Save"></span></button>
       </div>
     </div>
   </div>
@@ -418,8 +438,12 @@
         <p class="scope-description" id="confirm-message"></p>
       </div>
       <div class="modal-footer scope-dialog-footer">
-        <button class="btn btn-ghost" id="confirm-cancel">Cancel</button>
-        <button class="btn btn-primary" id="confirm-ok" style="color: var(--color-danger); border-color: var(--color-danger); background: transparent;">Okay</button>
+        <button class="btn btn-ghost" id="confirm-cancel">
+          <span class="icon icon-cancel" role="img" aria-label="Cancel"></span>
+        </button>
+        <button class="btn btn-primary" id="confirm-ok" style="color: var(--color-danger); border-color: var(--color-danger); background: transparent;">
+          <span class="icon icon-confirm" role="img" aria-label="Save"></span>
+        </button>
       </div>
     </div>
   </div>
@@ -431,8 +455,12 @@
       <input id="quick-add-title" type="text" placeholder="Event title" enterkeyhint="done"/>
 
       <div class="quick-add-actions">
-        <button class="btn btn-ghost" id="quick-add-open">•••</button>
-        <button class="btn btn-primary" id="quick-add-save">Done</button>
+        <button class="btn btn-ghost" id="quick-add-open">
+          <span class="icon icon-ellipses" role="img" aria-label="More"></span>
+        </button>
+        <button class="btn btn-primary" id="quick-add-save">
+          <span class="icon icon-confirm" role="img" aria-label="Save"></span>
+        </button>
       </div>
     </div>
   </div>
@@ -443,11 +471,15 @@
          Arrows page weeks (at once, then every 0.8 s); Cancel previews and
          performs the cancel. The gaps between them are plain bar. -->
     <div class="btn btn-ghost drag-zone drag-zone-nav drag-zone-prev-week" data-zone="prev-week" data-dir="-1" data-hint="Hold here for the previous week">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      <span class="icon icon-leftangle" role="img" aria-label="Previous week"></span>
+      <!--svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg-->
     </div>
-    <div class="btn btn-ghost drag-zone drag-zone-cancel" id="drag-cancel-zone" data-zone="cancel">Cancel</div>
+    <div class="btn btn-ghost drag-zone drag-zone-cancel" id="drag-cancel-zone" data-zone="cancel">
+      <span class="icon icon-cancel" role="img" aria-label="Cancel" style="background-color: var(--color-text-muted);"></span>
+    </div>
     <div class="btn btn-ghost drag-zone drag-zone-nav drag-zone-next-week" data-zone="next-week" data-dir="1" data-hint="Hold here for the next week">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      <span class="icon icon-rightangle" role="img" aria-label="Next week"></span>
+      <!--svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg-->
     </div>
   </div>
 

@@ -284,7 +284,9 @@ async function init() {
   });
  
   // Settings
-  $('settings-cancel').addEventListener('click', confirmCloseSettings)
+  $('settings-modal-close').addEventListener('click', confirmCloseSettings);
+
+  $('settings-cancel').addEventListener('click', confirmCloseSettings);
  
   $('settings-save').addEventListener('click', handleSaveSettings);
  

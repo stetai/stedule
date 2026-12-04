@@ -158,6 +158,76 @@ select {
   display: block;
 }
 
+/* Pixelbleed icons: the SVG file only supplies the shape (as a mask);
+   the colour comes from --color-text. */
+.icon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  background-color: var(--color-text);
+
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.icon-confirm {
+  -webkit-mask-image: url("../images/pixelbleed-confirm.svg");
+  mask-image: url("../images/pixelbleed-confirm.svg");
+}
+
+.icon-cancel {
+  -webkit-mask-image: url("../images/pixelbleed-icon(23).svg");
+  mask-image: url("../images/pixelbleed-icon(23).svg");
+}
+
+.icon-delete {
+  -webkit-mask-image: url("../images/pixelbleed-icon(25).svg");
+  mask-image: url("../images/pixelbleed-icon(25).svg");
+}
+
+.icon-rightangle {
+  -webkit-mask-image: url("../images/pixelbleed-icon(37).svg");
+  mask-image: url("../images/pixelbleed-icon(37).svg");
+  background-color: var(--color-text-muted);
+}
+
+.icon-leftangle {
+  -webkit-mask-image: url("../images/pixelbleed-icon(38).svg");
+  mask-image: url("../images/pixelbleed-icon(38).svg");
+  background-color: var(--color-text-muted);
+}
+
+.icon-chevron {
+  -webkit-mask-image: url("../images/pixelbleed-icon(40).svg");
+  mask-image: url("../images/pixelbleed-icon(40).svg");
+  background-color: var(--color-text-muted);
+}
+
+.icon-clock {
+  -webkit-mask-image: url("../images/pixelbleed-icon(43).svg");
+  mask-image: url("../images/pixelbleed-icon(43).svg");
+}
+
+.icon-calendar {
+  -webkit-mask-image: url("../images/pixelbleed-icon(44).svg");
+  mask-image: url("../images/pixelbleed-icon(44).svg");
+}
+
+.icon-dismiss {
+  -webkit-mask-image: url("../images/pixelbleed-icon(45).svg");
+  mask-image: url("../images/pixelbleed-icon(45).svg");
+}
+
+.icon-ellipses {
+  -webkit-mask-image: url("../images/pixelbleed-icon(46).svg");
+  mask-image: url("../images/pixelbleed-icon(46).svg");
+}
+
 /* -- Period title ----------------------------------------------- */
 
 .period-label {
