@@ -74,8 +74,9 @@
         </button>
       </div>
 
-      <!-- View switcher: equal segments, a thumb slides to the active one -->
-      <div class="seg seg-views view-switcher" id="view-switcher" role="group" aria-label="View" style="--seg-count: 3; --seg-index: 1">
+      <!-- View switcher: equal segments, a thumb slides to the active one.
+           The thumb's position is set by syncViewSwitcher() in app.js. -->
+      <div class="seg seg-views view-switcher" id="view-switcher" role="group" aria-label="View">
         <button class="seg-btn btn-view" data-view="month" aria-pressed="false">Month</button>
         <button class="seg-btn btn-view active" data-view="week" aria-pressed="true">Week</button>
         <!--<button class="seg-btn btn-view" data-view="day" aria-pressed="false">Day</button>-->
