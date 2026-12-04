@@ -848,8 +848,12 @@ export class TimeDial extends Popover {
         <g class="td-labels"></g>
       </svg>
       <div class="td-foot">
-        <button type="button" class="btn btn-ghost td-cancel">Cancel</button>
-        <button type="button" class="btn btn-primary td-ok">OK</button>
+        <button type="button" class="btn btn-ghost td-cancel">
+          <span class="icon icon-cancel" role="img" aria-label="Cancel"></span>
+        </button>
+        <button type="button" class="btn btn-primary td-ok">
+          <span class="icon icon-confirm" role="img" aria-label="Save"></span>
+        </button>
       </div>`;
 
     const $ = (sel) => this.el.querySelector(sel);
