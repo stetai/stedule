@@ -372,6 +372,17 @@ async function init() {
  
     updateQuickBarOffset();
   }
+
+  // Centre the quick-add draft once the on-screen keyboard is open
+  (window.visualViewport ?? window).addEventListener('resize', onViewportChangeForDraft);
+  _keyboardWasOpen = isKeyboardOpen();
+  // Scrolling or touching the calendar meanwhile: the user takes over
+  document.addEventListener('pointerdown', (e) => {
+    if (e.target.closest?.('.calendar-container')) cancelDraftCentering();
+  }, true);
+  document.addEventListener('wheel', (e) => {
+    if (e.target.closest?.('.calendar-container')) cancelDraftCentering();
+  }, { capture: true, passive: true });
  
   // Modal buttons
   $('modal-cancel').addEventListener('click', closeModal);
@@ -2484,6 +2495,10 @@ function startQuickAdd(col, startDate) {
 
   elQuickTitle.value = '';
   elQuickTitle.focus({ preventScroll: true });
+
+  // The focus opens the on-screen keyboard: centre the draft above it once
+  // it's open (or right away if it already is).
+  requestDraftCentering();
 }
 
 function onDraftMove(e) {
@@ -3483,6 +3498,7 @@ function updateQuickBar() {
 
 function closeQuickAdd() {
   draftEvent = null;
+  cancelDraftCentering();
 
   if (draftOutlineEl) {
     draftOutlineEl.remove();
@@ -3528,6 +3544,123 @@ function fitWeekScrollToBottomBar() {
   const paneTop     = weekScrollEl.getBoundingClientRect().top;
   const inset       = Math.min(frameBottom - barTop, frameBottom - paneTop - 50); // keep a usable pane on tiny screens
   weekScrollEl.style.marginBottom = `${Math.max(0, inset)}px`;
+}
+
+// --- Centring the quick-add draft above the keyboard ---------
+//
+// Once the on-screen keyboard has opened for a quick-add, the week scrolls
+// so the draft sits in the middle of what's left of the view: between the
+// bottom of the date header and the top of the quick-add bar. It scrolls
+// only as far as the day allows, so a draft near midnight or near the end
+// of the day stays off-centre, and the draft is never pushed behind the
+// all-day band. Reopening the keyboard (tapping the title field again)
+// centres it again; touching or scrolling the calendar in between leaves
+// the view to the user.
+
+const DRAFT_CENTER_SETTLE_MS = 150;  // viewport unchanged this long: the keyboard is in place
+const DRAFT_CENTER_WAIT_MS   = 1500; // a quick-add waits this long for the keyboard to open
+const DRAFT_CENTER_MS        = 300;  // duration of the centring scroll
+
+const _coarsePointerMQ = window.matchMedia('(pointer: coarse)'); // devices with an on-screen keyboard
+let _fullViewportW = 0, _fullViewportH = 0; // viewport size without a keyboard
+let _keyboardWasOpen     = false;
+let _draftCenterUntil    = 0;     // a pending request expires at this time (0: none)
+let _viewportSettleTimer = null;
+let _draftCenterRaf      = null;
+
+/**
+ * Whether an on-screen keyboard takes up part of the screen. Works whether
+ * the keyboard shrinks only the visual viewport (Chrome on Android) or the
+ * whole page (Android WebView, Tauri): either way the visual viewport gets
+ * shorter than it is without the keyboard.
+ */
+function isKeyboardOpen() {
+  if (!_coarsePointerMQ.matches) return false;
+  const w = window.innerWidth;
+  const h = window.visualViewport?.height ?? window.innerHeight;
+  if (w !== _fullViewportW) { _fullViewportW = w; _fullViewportH = h; } // rotated: new baseline
+  _fullViewportH = Math.max(_fullViewportH, h);
+  return _fullViewportH - h > KEYBOARD_THRESHOLD;
+}
+
+/** Viewport resizes come in bursts while the keyboard animates: act once they stop. */
+function onViewportChangeForDraft() {
+  clearTimeout(_viewportSettleTimer);
+  _viewportSettleTimer = setTimeout(onViewportSettled, DRAFT_CENTER_SETTLE_MS);
+}
+
+function onViewportSettled() {
+  _viewportSettleTimer = null;
+  const open       = isKeyboardOpen();
+  const justOpened = open && !_keyboardWasOpen;
+  _keyboardWasOpen = open;
+
+  if (!open || !draftEvent || !elQuickBar.classList.contains('open')) return;
+  if (elOverlay.classList.contains('open') || elSettingsOverlay.classList.contains('open')) return;
+
+  const pending = _draftCenterUntil > performance.now();
+  if (!pending && !justOpened) return;
+  _draftCenterUntil = 0;
+  centerDraft();
+}
+
+/** Centres the draft as soon as the keyboard is open (it may already be). */
+function requestDraftCentering() {
+  _draftCenterUntil = performance.now() + DRAFT_CENTER_WAIT_MS;
+  onViewportChangeForDraft(); // no resize follows if the keyboard is already open
+}
+
+function cancelDraftCentering() {
+  _draftCenterUntil = 0;
+  if (_draftCenterRaf) cancelAnimationFrame(_draftCenterRaf);
+  _draftCenterRaf = null;
+}
+
+function centerDraft() {
+  if (!draftOutlineEl?.isConnected || !weekScrollEl || !weekStrips) return;
+  fitWeekScrollToBottomBar(); // the pane ends at the bar where it is now
+
+  const scroll = weekScrollEl;
+  const headerBottom = weekStrips.frame.querySelector('.week-header-row').getBoundingClientRect().bottom;
+  // Same layout values as fitWeekScrollToBottomBar (the bar may still be sliding in)
+  const barTop = window.innerHeight - (parseFloat(elQuickBar.style.bottom) || 0) - elQuickBar.offsetHeight;
+  const pane   = scroll.getBoundingClientRect();
+  const draft  = draftOutlineEl.getBoundingClientRect();
+
+  // How far to scroll so the draft's middle meets the middle of the view
+  let delta = (draft.top + draft.height / 2) - (headerBottom + barTop) / 2;
+
+  // … while it stays entirely in the visible part of the hours (below the
+  // all-day band, above the bar)
+  const visTop = pane.top, visBottom = Math.min(pane.bottom, barTop);
+  if (draft.height <= visBottom - visTop) {
+    delta = Math.min(Math.max(delta, draft.bottom - visBottom), draft.top - visTop);
+  } else {
+    delta = draft.top - visTop; // taller than the view: its start is what matters
+  }
+
+  // … and as far as the day can scroll
+  const maxScroll = scroll.scrollHeight - scroll.clientHeight;
+  const target = Math.min(Math.max(scroll.scrollTop + delta, 0), maxScroll);
+  animateWeekScrollTo(target);
+}
+
+function animateWeekScrollTo(target) {
+  cancelDraftCentering();
+  const scroll = weekScrollEl;
+  const from = scroll.scrollTop, dist = target - from;
+  if (Math.abs(dist) < 1 || prefersReducedMotion()) {
+    scroll.scrollTop = target;
+    return;
+  }
+  const t0 = performance.now();
+  const step = (now) => {
+    if (scroll !== weekScrollEl) { _draftCenterRaf = null; return; } // re-rendered meanwhile
+    const p = Math.min(1, (now - t0) / DRAFT_CENTER_MS);
+    scroll.scrollTop = from + dist * allDayFlipEase(p);
+    _draftCenterRaf = p < 1 ? requestAnimationFrame(step) : null;
+  };
+  _draftCenterRaf = requestAnimationFrame(step);
 }
 
 function handleQuickSave() {
