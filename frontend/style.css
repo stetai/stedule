@@ -312,7 +312,7 @@ select {
 .hdr-nav .seg-btn:hover { background: var(--color-surface-2); }
 
 /* View switcher: equal-width segments and one thumb that slides to the
-   active one (--seg-index is set by switchView()). */
+   active one (--seg-index is set by syncViewSwitcher() in app.js). */
 .seg-views {
   display: grid;
   grid-auto-flow: column;
@@ -326,10 +326,17 @@ select {
   bottom: var(--seg-pad);
   left: var(--seg-pad);
   width: calc((100% - 2 * var(--seg-pad)) / var(--seg-count, 3));
-  transform: translateX(calc(var(--seg-index, 0) * 100%));
+  /* Fallback 1 = Week, the view the app opens with (currentView in app.js),
+     so the first paint, before app.js has run, already shows it there. */
+  transform: translateX(calc(var(--seg-index, 1) * 100%));
   border-radius: calc(var(--control-r) - var(--seg-pad) - 1px);
   background: var(--color-surface-2);
   box-shadow: var(--shadow-sm);
+}
+
+/* Animate only once app.js has placed the thumb (.is-ready), so it never
+   slides into place while the app loads. */
+.seg-views.is-ready::before {
   transition: transform 0.22s cubic-bezier(.2, .8, .2, 1);
 }
 
