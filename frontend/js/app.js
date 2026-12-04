@@ -461,6 +461,7 @@ async function init() {
     }
   });
  
+  syncViewSwitcher(); // the thumb starts on the view the app opens with
   renderCalendar();
   renderWeekdayHeader(_firstWeekday);
   if (_isTauri) {
@@ -701,18 +702,7 @@ function goToToday() {
 function switchView(view) {
   currentView = view;
   headerPicker?.close();
- 
-  // Update the active button styles
-  const viewBtns = [...document.querySelectorAll('.btn-view')];
-  viewBtns.forEach(btn => {
-    const on = btn.dataset.view === view;
-    btn.classList.toggle('active', on);
-    btn.setAttribute('aria-pressed', String(on));
-  });
-  // Slides the switcher's thumb (style.css: .seg-views::before)
-  const switcher = $('view-switcher');
-  switcher.style.setProperty('--seg-count', viewBtns.length);
-  switcher.style.setProperty('--seg-index', Math.max(0, viewBtns.findIndex(b => b.dataset.view === view)));
+  syncViewSwitcher();
  
   // The review grid shows every week at once, so paging is meaningless there.
   const paging = view !== 'review';
@@ -724,6 +714,32 @@ function switchView(view) {
   renderCalendar();
 }
  
+/**
+ * Marks the current view in the header's view switcher: the active button
+ * and the position of the thumb (style.css: .seg-views::before).
+ * Called at startup too, so the thumb never depends on markup: an inline
+ * style="--seg-index: …" in index.html is dropped by a Content Security
+ * Policy without 'unsafe-inline' for styles (typical in Tauri), which left
+ * the thumb on the first segment (Month). Custom properties set from
+ * JavaScript are not affected by that policy.
+ */
+function syncViewSwitcher() {
+  const viewBtns = [...document.querySelectorAll('.btn-view')];
+  viewBtns.forEach(btn => {
+    const on = btn.dataset.view === currentView;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  const switcher = $('view-switcher');
+  switcher.style.setProperty('--seg-count', viewBtns.length);
+  switcher.style.setProperty('--seg-index', Math.max(0, viewBtns.findIndex(b => b.dataset.view === currentView)));
+
+  // First placement: jump there; from the next frame on, view changes slide.
+  if (!switcher.classList.contains('is-ready')) {
+    requestAnimationFrame(() => switcher.classList.add('is-ready'));
+  }
+}
+
 // ------------------------------------------------------------
 // RENDERING
 // ------------------------------------------------------------
