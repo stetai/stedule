@@ -2296,6 +2296,8 @@ async function maybePromptYesterday() {
   if (hasReview(key)) return;
   if (await getLocalSetting('reviewPromptSkippedFor') === key) return;
 
+  if (currentView !== 'review') switchView('review');
+  
   openReviewModal(yesterday, { prompt: true });
 }
 
