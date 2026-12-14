@@ -284,7 +284,8 @@ async function init() {
   });
  
   // Settings
-  $('settings-cancel').addEventListener('click', confirmCloseSettings)
+  $('settings-cancel').addEventListener('click', confirmCloseSettings);
+  elSettingsClose.addEventListener('click', confirmCloseSettings);
  
   $('settings-save').addEventListener('click', handleSaveSettings);
  
@@ -474,6 +475,7 @@ async function init() {
   renderCalendar();
   renderWeekdayHeader(_firstWeekday);
   if (_isTauri) {
+    let icsLoaded = false;
     const settingsPath = await getLocalSetting('settingsPath');
     if (settingsPath) {
       try {
@@ -488,6 +490,7 @@ async function init() {
       try {
         const raw = await openFileByPath(icsPath);
         events = parseICS(raw);
+        icsLoaded = true;
         renderCalendar();
         setStatus(`Loaded ${getFileName()}: ${events.length} event(s)`, 'saved');
       } catch {
@@ -501,6 +504,7 @@ async function init() {
       const raw = await restoreFileFromHandle(false);
       if (raw) {
         events = parseICS(raw);
+        icsLoaded = true;
         renderCalendar();
         setStatus(`Loaded ${getFileName()}: ${events.length} event(s)`, 'saved');
       } else if (getFileName()) {
@@ -514,7 +518,8 @@ async function init() {
   await restoreReviewDisplay();
   await restoreReviewStorage();
   await loadReviewData();
-  await maybePromptYesterday();
+  if (icsLoaded) await maybePromptYesterday();
+  else await openSettingsModal();
  
   if (_statusIdle) showIdleStatus();   // nothing to report: show which file is open
  
