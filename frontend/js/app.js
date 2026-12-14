@@ -3892,6 +3892,13 @@ function openEditEventModal(ev) {
   updateCategoryUI(); //re-locks the colour field if category controls it
   updateAllDayUI();
 
+  // Start from a clean recurrence form, like openNewEventModal()
+  elRepeatInterval.value = 1;
+  elRepeatEndType.value  = '';
+  elRepeatCount.value    = '';
+  elRepeatUntil.value    = '';
+  document.querySelectorAll('#repeat-weekdays input').forEach(cb => cb.checked = false);
+
   if (ev.rrule) {
     const recur = parseRRule(ev.rrule);
 
