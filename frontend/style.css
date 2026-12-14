@@ -675,6 +675,10 @@ select {
   padding-bottom: 15px;
 }
 
+#event-modal {
+  height: min(730px, 100%);
+}
+
 .modal {
   background: var(--color-surface);
   border-radius: var(--radius-lg);
