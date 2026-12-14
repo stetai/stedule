@@ -108,6 +108,7 @@ import {
 let _settingChanged=false;        // Track whether settings have been changed since opening them
  
 let events         = [];          // All parsed event objects
+let _icsLoaded      = false;      // An .ics was read and parsed
 let currentDate    = new Date();  // The date the calendar is currently showing
 let currentView    = 'week';      // 'month' | 'week' | 'day' (week/day = future work)
 let editingId      = null;        // ID of the event currently in the modal, or null
@@ -475,7 +476,6 @@ async function init() {
   renderCalendar();
   renderWeekdayHeader(_firstWeekday);
   if (_isTauri) {
-    let icsLoaded = false;
     const settingsPath = await getLocalSetting('settingsPath');
     if (settingsPath) {
       try {
@@ -490,7 +490,7 @@ async function init() {
       try {
         const raw = await openFileByPath(icsPath);
         events = parseICS(raw);
-        icsLoaded = true;
+        _icsLoaded = true;
         renderCalendar();
         setStatus(`Loaded ${getFileName()}: ${events.length} event(s)`, 'saved');
       } catch {
@@ -504,7 +504,7 @@ async function init() {
       const raw = await restoreFileFromHandle(false);
       if (raw) {
         events = parseICS(raw);
-        icsLoaded = true;
+        _icsLoaded = true;
         renderCalendar();
         setStatus(`Loaded ${getFileName()}: ${events.length} event(s)`, 'saved');
       } else if (getFileName()) {
@@ -518,7 +518,7 @@ async function init() {
   await restoreReviewDisplay();
   await restoreReviewStorage();
   await loadReviewData();
-  if (icsLoaded) await maybePromptYesterday();
+  if (_icsLoaded) await maybePromptYesterday();
   else await openSettingsModal();
  
   if (_statusIdle) showIdleStatus();   // nothing to report: show which file is open
@@ -641,6 +641,8 @@ async function closeSettings() {
   elSettingsOverlay.setAttribute('aria-hidden', 'true');
  
   elQuickBar.style.bottom = '0px';
+
+  if (_icsLoaded) maybePromptYesterday();
 }
  
 // ------------------------------------------------------------
@@ -651,6 +653,7 @@ async function handleOpenFile() {
   try {
     const raw = await openFile(); //set _fileHandle internally
     events = parseICS(raw);
+    _icsLoaded = true;
     renderCalendar();
  
     if (_isTauri) {
@@ -668,6 +671,9 @@ async function handleOpenFile() {
     setSaveStatus(`Loaded ${getFileName()}: ${events.length} event(s)${saveNote}`);
  
     refreshNotifs(events);
+
+    // From the header's Open button; from Settings, closeSettings() checks instead
+    if (!elSettingsOverlay.classList.contains('open')) maybePromptYesterday();
  
   } catch (err) {
     // don't show error if it comes from user input
@@ -2334,6 +2340,7 @@ async function handleChooseFolder() {
         const picked = await pickIcsInFolder(names[0]);
         if (picked) {
           events = parseICS(picked.text);
+          _icsLoaded = true;
           renderCalendar();
           refreshNotifs(events);
         }
