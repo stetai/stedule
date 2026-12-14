@@ -606,7 +606,7 @@ select {
 }
 
 #event-modal {
-  height: min(720px, 100%);
+  height: min(730px, 100%);
 }
 
 .modal {
