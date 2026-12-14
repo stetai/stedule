@@ -10,6 +10,7 @@ For example, you could use the OSS [Syncthing](https://syncthing.net/).
 
 ## Changelog
 
+- 261204, **v0.8.7-alpha**: Improved draft experience; fixed minor UI bug
 - 261129, **v0.8.6-alpha**: Introduced go-to-date functionality; introduced custom date and time selectors; Improved drag mode
 - 261128, **v0.8.5-alpha**: Improved UI animations and layout majorly
 - 261122, **v0.8.4-alpha**: Introduced toggling criteria in day review
