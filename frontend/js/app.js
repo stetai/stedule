@@ -635,7 +635,7 @@ async function closeSettings() {
   elSettingsOverlay.classList.remove('open');
   elSettingsOverlay.setAttribute('aria-hidden', 'true');
  
-    elQuickBar.style.bottom = '0px';
+  elQuickBar.style.bottom = '0px';
 }
  
 // ------------------------------------------------------------
@@ -1713,7 +1713,8 @@ let _reviewScrollEl = null;
 let _reviewCells    = new Map();     // 'YYYY-MM-DD' -> cell element
 let _reviewDate     = null;          // day currently in the modal
 let _reviewPromptDay = null;         // set when the modal was opened by the launch prompt
- 
+let _reviewFileRead = false;        // true if a review.json has been read.
+
 // ------------------------------------------------------------
 // Grid
 // ------------------------------------------------------------
@@ -2255,8 +2256,11 @@ async function restoreReviewStorage() {
 }
 
 async function loadReviewData() {
+  _reviewFileRead = false;
   try {
-    loadReviews(await readReview());
+    const raw = await readReview();
+    loadReviews(raw);
+    _reviewFileRead = raw !== null;   // null: no file, or it could not be read
   } catch (err) {
     loadReviews(null);
     setStatus(`review.json could not be read: ${err?.message ?? err}`, 'error');
@@ -2284,7 +2288,7 @@ async function persistReviews() {
  * yesterday is already reviewed, or when the user dismissed it for that day.
  */
 async function maybePromptYesterday() {
-  if (!hasReviewFile() || !isReviewDataLoaded()) return;
+  if (!_reviewFileRead || !hasReviewFile() || !isReviewDataLoaded()) return;
 
   const enabled = getSetting('review')?.promptOnLaunch
     ?? await getLocalSetting('reviewPromptOnLaunch');
@@ -2297,7 +2301,7 @@ async function maybePromptYesterday() {
   if (await getLocalSetting('reviewPromptSkippedFor') === key) return;
 
   if (currentView !== 'review') switchView('review');
-  
+
   openReviewModal(yesterday, { prompt: true });
 }
 
